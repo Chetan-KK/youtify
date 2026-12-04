@@ -11,7 +11,13 @@ dependencies:
     sdk: flutter
   flutter_dotenv: ^5.2.1
   http: ^1.3.0
+  just_audio: ^0.9.46
+  just_audio_background: ^0.0.1-beta.16
+  shared_preferences: ^2.5.3
   url_launcher: ^6.3.1
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  youtube_explode_dart: ^3.1.0
   youtube_player_iframe: ^5.2.1
 
 dev_dependencies:

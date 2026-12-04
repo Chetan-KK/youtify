@@ -4,7 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+import 'dev/dev_browser_fab.dart';
+import 'models/media_models.dart';
+import 'screens/player_screen.dart';
+import 'screens/profile_screen.dart';
+import 'services/auth_service.dart';
+import 'services/favorites_service.dart';
+import 'services/liked_playlists_service.dart';
+import 'services/player_service.dart';
+import 'widgets/spotify_ui.dart';
 
 const green = Color(0xff1ed760);
 const black = Color(0xff121212);
@@ -14,37 +23,11 @@ const muted = Color(0xffb3b3b3);
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await dotenv.load(fileName: '.env');
+  await AuthService.instance.init();
+  await FavoritesService.instance.init();
+  await LikedPlaylistsService.instance.init();
+  await PlayerService.instance.init();
   runApp(const YoutifyApp());
-}
-
-class Video {
-  const Video({
-    required this.id,
-    required this.title,
-    required this.artist,
-    this.views = 'YouTube Music',
-    this.duration = '',
-  });
-  final String id;
-  final String title;
-  final String artist;
-  final String views;
-  final String duration;
-}
-
-class MusicAlbum {
-  const MusicAlbum({
-    required this.playlistId,
-    required this.title,
-    required this.artist,
-    required this.coverVideoId,
-    this.coverUrl,
-  });
-  final String playlistId;
-  final String title;
-  final String artist;
-  final String coverVideoId;
-  final String? coverUrl;
 }
 
 const demoVideos = <Video>[
@@ -89,9 +72,33 @@ const demoVideos = <Video>[
 const demoAlbums = <MusicAlbum>[
   MusicAlbum(
     playlistId: 'PLafSq5UblCNWzrBiEOwBeIdoU8AFXfTqp',
-    title: 'YouTube Playlist',
+    title: 'Old Songs Classics',
     artist: 'YouTube Music',
     coverVideoId: 'yIzCBU0_LyY',
+  ),
+  MusicAlbum(
+    playlistId: 'PLDIoUOhQQPlXr63I_vwF9GD8sAKh77dWU',
+    title: 'Top Songs 2026',
+    artist: 'Chillax',
+    coverVideoId: 'Rt9tW3cMLhI',
+  ),
+  MusicAlbum(
+    playlistId: 'PLO7-VO1D0_6MlO4UxJWFBUq3U-7zoIBf7',
+    title: "Today's Top Hits",
+    artist: 'Lit Trending Music',
+    coverVideoId: 'ko70cExuzZM',
+  ),
+  MusicAlbum(
+    playlistId: 'PLDIoUOhQQPlWm_njQtKkNIk5RYSGgzomm',
+    title: 'My Mix Songs',
+    artist: 'Chillax',
+    coverVideoId: 'byxFUKxhT3s',
+  ),
+  MusicAlbum(
+    playlistId: 'PLFcGX84jKOu5_K-w5jo9KkmrVvWzBMv-F',
+    title: 'Global Trending Hits',
+    artist: 'MusicCharts Trending',
+    coverVideoId: 'lk5Tg6RB5ew',
   ),
 ];
 
@@ -132,8 +139,10 @@ class _YoutifyShellState extends State<YoutifyShell> {
   String? searchError;
   bool loading = false;
   int tab = 0;
-  final liked = <String>{};
   final recent = <Video>[];
+  bool loadingCatalog = false;
+
+  Set<String> get liked => FavoritesService.instance.ids;
 
   Future<void> searchVideos(String value) async {
     final search = value.trim();
@@ -417,42 +426,37 @@ class _YoutifyShellState extends State<YoutifyShell> {
           coverVideoId: currentAlbum.coverVideoId,
           coverUrl: currentAlbum.coverUrl,
           initialNextPageToken: cachedNextToken,
+          album: currentAlbum,
           onLoadPage: (pageToken) => _loadAlbumPage(currentAlbum, pageToken),
           onPlay: play,
           onMore: showSongMenu,
-          activeVideo: activeVideo,
-          onResume: play,
+          onSelectTab: _selectTab,
         ),
       ),
     );
   }
 
-  void play(Video video) {
+  void _selectTab(int index) => setState(() => tab = index);
+
+  void play(Video video, {List<Video>? queue, String? queueTitle}) {
     setState(() {
       activeVideo = video;
       recent.removeWhere((item) => item.id == video.id);
       recent.insert(0, video);
     });
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PlayerScreen(
-          video: video,
-          isLiked: liked.contains(video.id),
-          onLike: () => setState(
-            () => liked.contains(video.id)
-                ? liked.remove(video.id)
-                : liked.add(video.id),
-          ),
-        ),
-      ),
+    PlayerService.instance.playTrack(
+      video,
+      queue: queue,
+      queueTitle: queueTitle,
     );
+    Navigator.of(context).push(PlayerScreen.route());
   }
 
   void openCollection(String title, {List<Video>? items}) {
     final collection =
         items ??
         (title == 'Liked Songs'
-            ? videos.where((video) => liked.contains(video.id)).toList()
+            ? FavoritesService.instance.items
             : title.toLowerCase().contains('recent') && recent.isNotEmpty
             ? recent
             : videos);
@@ -463,8 +467,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
           videos: collection,
           onPlay: play,
           onMore: showSongMenu,
-          activeVideo: activeVideo,
-          onResume: play,
+          onSelectTab: _selectTab,
         ),
       ),
     );
@@ -495,11 +498,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
                     : 'Add to Liked Songs',
               ),
               onTap: () {
-                setState(
-                  () => liked.contains(video.id)
-                      ? liked.remove(video.id)
-                      : liked.add(video.id),
-                );
+                FavoritesService.instance.toggle(video);
                 Navigator.pop(context);
               },
             ),
@@ -576,9 +575,11 @@ class _YoutifyShellState extends State<YoutifyShell> {
       HomeTab(
         videos: videos,
         albums: albums,
+        loadingCatalog: loadingCatalog,
         onPlay: play,
         onAlbum: openAlbum,
         onCollection: openCollection,
+        onSeeAllLibrary: () => _selectTab(2),
         onSettings: _openSettings,
         onProfile: _openProfile,
       ),
@@ -607,6 +608,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
       ),
     ];
     return Scaffold(
+      floatingActionButton: const DevBrowserButton(),
       body: SafeArea(
         bottom: false,
         child: Row(
@@ -625,48 +627,26 @@ class _YoutifyShellState extends State<YoutifyShell> {
           ],
         ),
       ),
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (activeVideo != null)
-            _MiniPlayer(video: activeVideo!, onTap: () => play(activeVideo!)),
-          if (!wide)
-            NavigationBar(
-              height: 67,
-              backgroundColor: Colors.black,
-              indicatorColor: Colors.transparent,
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              selectedIndex: tab,
-              onDestinationSelected: (index) => setState(() => tab = index),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home_filled, color: green),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.search),
-                  selectedIcon: Icon(Icons.search, color: green),
-                  label: 'Search',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.library_music_outlined),
-                  selectedIcon: Icon(Icons.library_music, color: green),
-                  label: 'Your Library',
-                ),
-              ],
-            ),
-        ],
+      bottomNavigationBar: _AppBottomBar(
+        selectedTab: tab,
+        onSelectTab: _selectTab,
+        showNav: !wide,
       ),
     );
   }
 
   void _push(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-  void _openSettings() =>
-      _push(SettingsScreen(activeVideo: activeVideo, onResume: play));
-  void _openProfile() =>
-      _push(ProfileScreen(activeVideo: activeVideo, onResume: play));
+  void _openSettings() => _push(const SettingsScreen());
+  void _openProfile() => _push(
+    UserProfileScreen(
+      likedCount: liked.length,
+      recentCount: recent.length,
+      onOpenSettings: _openSettings,
+      onOpenTaste: () => _push(const TasteSetupScreen()),
+      bottomMiniPlayer: const _MiniPlayer(),
+    ),
+  );
 }
 
 class _SideNavigation extends StatelessWidget {
@@ -755,17 +735,22 @@ class HomeTab extends StatelessWidget {
     super.key,
     required this.videos,
     required this.albums,
+    required this.loadingCatalog,
     required this.onPlay,
     required this.onAlbum,
     required this.onCollection,
+    required this.onSeeAllLibrary,
     required this.onSettings,
     required this.onProfile,
   });
   final List<Video> videos;
   final List<MusicAlbum> albums;
-  final ValueChanged<Video> onPlay;
+  final bool loadingCatalog;
+  final void Function(Video video, {List<Video>? queue, String? queueTitle})
+  onPlay;
   final ValueChanged<MusicAlbum> onAlbum;
   final void Function(String, {List<Video>? items}) onCollection;
+  final VoidCallback onSeeAllLibrary;
   final VoidCallback onSettings;
   final VoidCallback onProfile;
   @override
@@ -778,22 +763,47 @@ class HomeTab extends StatelessWidget {
       SliverToBoxAdapter(
         child: _SectionHeading(
           title: 'Jump back in',
-          onSeeAll: () => onCollection('Recently played'),
+          onSeeAll: onSeeAllLibrary,
         ),
       ),
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-        sliver: SliverGrid.builder(
-          itemCount: videos.take(6).length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: MediaQuery.sizeOf(context).width > 650 ? 3 : 2,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 8,
-            childAspectRatio: 2.7,
-          ),
-          itemBuilder: (context, i) =>
-              _QuickTile(video: videos[i], onTap: () => onPlay(videos[i])),
-        ),
+      AnimatedBuilder(
+        animation: LikedPlaylistsService.instance,
+        builder: (context, _) {
+          final likedPlaylists = LikedPlaylistsService.instance.items;
+          final quickAlbums =
+              (likedPlaylists.isNotEmpty ? likedPlaylists : albums)
+                  .take(5)
+                  .toList();
+          return SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            sliver: SliverGrid.builder(
+              itemCount: 1 + quickAlbums.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: MediaQuery.sizeOf(context).width > 650 ? 3 : 2,
+                crossAxisSpacing: 8,
+                mainAxisSpacing: 8,
+                childAspectRatio: 2.7,
+              ),
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  return _LikedQuickTile(
+                    onTap: () => onCollection('Liked Songs'),
+                  );
+                }
+                final album = quickAlbums[i - 1];
+                return _QuickTile(
+                  video: Video(
+                    id: album.coverVideoId,
+                    title: album.title,
+                    artist: album.artist,
+                  ),
+                  imageUrl: album.coverUrl,
+                  onTap: () => onAlbum(album),
+                );
+              },
+            ),
+          );
+        },
       ),
       SliverToBoxAdapter(
         child: _SectionHeading(
@@ -802,11 +812,19 @@ class HomeTab extends StatelessWidget {
         ),
       ),
       SliverToBoxAdapter(
-        child: _VideoShelf(
-          videos: videos,
-          onPlay: onPlay,
-          subtitle: 'Playlist · Made for you',
-        ),
+        child: loadingCatalog
+            ? SizedBox(
+                height: 229,
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: 4,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (_, _) =>
+                      const SizedBox(width: 150, child: _CardSkeleton()),
+                ),
+              )
+            : _AlbumShelf(albums: albums, onTap: onAlbum),
       ),
       SliverToBoxAdapter(
         child: _SectionHeading(
@@ -827,13 +845,13 @@ class HomeTab extends StatelessWidget {
         child: _VideoShelf(
           videos: videos.reversed.toList(),
           onPlay: onPlay,
-          subtitle: 'Music video · YouTube Music',
+          subtitle: 'Youtify Audio',
         ),
       ),
       SliverToBoxAdapter(
         child: _SectionHeading(
-          title: 'Music videos',
-          onSeeAll: () => onCollection('Music videos'),
+          title: 'Trending tracks',
+          onSeeAll: () => onCollection('Trending tracks', items: videos),
         ),
       ),
       SliverPadding(
@@ -883,10 +901,25 @@ class _HomeHeader extends StatelessWidget {
         ),
         InkWell(
           onTap: onProfile,
-          child: const CircleAvatar(
-            radius: 17,
-            backgroundColor: Color(0xff444444),
-            child: Icon(Icons.person, size: 19),
+          child: AnimatedBuilder(
+            animation: AuthService.instance,
+            builder: (context, _) {
+              final user = AuthService.instance.currentUser;
+              return CircleAvatar(
+                radius: 17,
+                backgroundColor: user != null ? green : const Color(0xff444444),
+                child: user != null
+                    ? Text(
+                        user.initials,
+                        style: const TextStyle(
+                          color: black,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      )
+                    : const Icon(Icons.person, size: 19),
+              );
+            },
           ),
         ),
       ],
@@ -1188,210 +1221,151 @@ class LibraryTab extends StatefulWidget {
 }
 
 class _LibraryTabState extends State<LibraryTab> {
-  String filter = 'Playlists';
   bool grid = false;
   @override
-  Widget build(BuildContext context) {
-    final sourceItems = filter == 'Liked Songs'
-        ? widget.videos
-              .where((video) => widget.liked.contains(video.id))
-              .toList()
-        : widget.videos;
-    final seenArtists = <String>{};
-    final items = filter == 'Artists'
-        ? sourceItems.where((video) => seenArtists.add(video.artist)).toList()
-        : sourceItems;
-    final showLikedCard = filter == 'Playlists';
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 18),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: widget.onProfile,
-                  child: const CircleAvatar(
-                    radius: 19,
-                    backgroundColor: Color(0xff444444),
-                    child: Icon(Icons.person, size: 20),
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: Listenable.merge([
+      FavoritesService.instance,
+      LikedPlaylistsService.instance,
+    ]),
+    builder: (context, _) {
+      final favoriteItems = FavoritesService.instance.items;
+      final likedPlaylists = LikedPlaylistsService.instance.items;
+      return CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 24, 16, 18),
+              child: Row(
+                children: [
+                  InkWell(
+                    onTap: widget.onProfile,
+                    child: AnimatedBuilder(
+                      animation: AuthService.instance,
+                      builder: (context, _) {
+                        final user = AuthService.instance.currentUser;
+                        return CircleAvatar(
+                          radius: 19,
+                          backgroundColor: user != null
+                              ? green
+                              : const Color(0xff444444),
+                          child: user != null
+                              ? Text(
+                                  user.initials,
+                                  style: const TextStyle(
+                                    color: black,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                  ),
+                                )
+                              : const Icon(Icons.person, size: 20),
+                        );
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'Your Library',
-                    style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Your Library',
+                      style: TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
-                ),
-                IconButton(
-                  onPressed: widget.onSettings,
-                  icon: const Icon(Icons.settings_outlined),
-                ),
-                IconButton(
-                  onPressed: () => setState(() => grid = !grid),
-                  icon: Icon(grid ? Icons.view_list : Icons.grid_view),
-                ),
-              ],
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: SizedBox(
-            height: 42,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children:
-                  ['Playlists', 'Artists', 'Albums', 'Videos', 'Liked Songs']
-                      .map(
-                        (label) => Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: InkWell(
-                            onTap: () => setState(() => filter = label),
-                            child: _FilterChip(
-                              label: label,
-                              selected: filter == label,
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-            child: Row(
-              children: [
-                const Icon(Icons.swap_vert, size: 18),
-                const SizedBox(width: 8),
-                Text(
-                  filter == 'Playlists' ? 'Recently played' : filter,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                  IconButton(
+                    onPressed: widget.onSettings,
+                    icon: const Icon(Icons.settings_outlined),
                   ),
-                ),
-                const Spacer(),
-                Text(
-                  '${filter == 'Albums' ? widget.albums.length : items.length} items',
-                  style: const TextStyle(color: muted, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (filter == 'Albums')
-          grid
-              ? SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 5, 16, 24),
-                  sliver: SliverGrid.builder(
-                    itemCount: widget.albums.length,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          childAspectRatio: .8,
-                        ),
-                    itemBuilder: (context, i) {
-                      final album = widget.albums[i];
-                      return _CoverCard(
-                        video: Video(
-                          id: album.coverVideoId,
-                          title: album.title,
-                          artist: album.artist,
-                        ),
-                        subtitle: 'Album · ${album.artist}',
-                        imageUrl: album.coverUrl,
-                        onTap: () => widget.onAlbum(album),
-                      );
-                    },
+                  IconButton(
+                    onPressed: () => setState(() => grid = !grid),
+                    icon: Icon(grid ? Icons.view_list : Icons.grid_view),
                   ),
-                )
-              : SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                  sliver: SliverList.builder(
-                    itemCount: widget.albums.length,
-                    itemBuilder: (context, i) {
-                      final album = widget.albums[i];
-                      return _LibraryRow(
-                        title: album.title,
-                        subtitle: 'Album · ${album.artist}',
-                        video: Video(
-                          id: album.coverVideoId,
-                          title: album.title,
-                          artist: album.artist,
-                        ),
-                        onTap: () => widget.onAlbum(album),
-                      );
-                    },
-                  ),
-                )
-        else if (grid)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 5, 16, 24),
-            sliver: SliverGrid.builder(
-              itemCount:
-                  items.length + (showLikedCard ? 1 + widget.albums.length : 0),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: .8,
+                ],
               ),
-              itemBuilder: (context, i) {
-                if (showLikedCard && i == 0) {
-                  return _LikedSongsCard(
-                    count: widget.liked.length,
-                    onTap: () => setState(() => filter = 'Liked Songs'),
-                  );
-                }
-                final albumIndex = i - (showLikedCard ? 1 : 0);
-                if (showLikedCard && albumIndex < widget.albums.length) {
-                  final album = widget.albums[albumIndex];
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.swap_vert, size: 18),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Liked Songs & Playlists',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${1 + likedPlaylists.length} items',
+                    style: const TextStyle(color: muted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (grid)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 5, 16, 24),
+              sliver: SliverGrid.builder(
+                itemCount: 1 + likedPlaylists.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: .8,
+                ),
+                itemBuilder: (context, i) {
+                  if (i == 0) {
+                    return _LikedSongsCard(
+                      count: favoriteItems.length,
+                      onTap: () => widget.onCollection('Liked Songs'),
+                    );
+                  }
+                  final album = likedPlaylists[i - 1];
                   return _CoverCard(
                     video: Video(
                       id: album.coverVideoId,
                       title: album.title,
                       artist: album.artist,
                     ),
-                    subtitle: 'Album · ${album.artist}',
+                    subtitle: 'Playlist · ${album.artist}',
+                    imageUrl: album.coverUrl,
+                    showLike: false,
                     onTap: () => widget.onAlbum(album),
                   );
-                }
-                final videoIndex =
-                    i - (showLikedCard ? 1 + widget.albums.length : 0);
-                return _CoverCard(
-                  video: items[videoIndex],
-                  onTap: () => widget.onPlay(items[videoIndex]),
-                );
-              },
-            ),
-          )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (context, i) {
-                  if (i == 0) {
-                    return _LibraryRow(
-                      title: 'Liked Songs',
-                      subtitle: '${widget.liked.length} liked songs',
-                      icon: Icons.favorite,
-                      color: const Color(0xff5364d6),
-                      onTap: () => setState(() => filter = 'Liked Songs'),
-                    );
-                  }
-                  final albumCount = showLikedCard ? widget.albums.length : 0;
-                  if (showLikedCard && i - 1 < albumCount) {
-                    final album = widget.albums[i - 1];
+                },
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, i) {
+                    if (i == 0) {
+                      return _LibraryRow(
+                        title: 'Liked Songs',
+                        subtitle: '${favoriteItems.length} liked songs',
+                        icon: Icons.favorite,
+                        color: const Color(0xff5364d6),
+                        onTap: () => widget.onCollection('Liked Songs'),
+                      );
+                    }
+                    if (likedPlaylists.isEmpty) {
+                      return const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'Tap the heart on any playlist to add it to Your Library.',
+                          style: TextStyle(color: muted),
+                        ),
+                      );
+                    }
+                    final album = likedPlaylists[i - 1];
                     return _LibraryRow(
                       title: album.title,
-                      subtitle: 'Album · ${album.artist}',
+                      subtitle: 'Playlist · ${album.artist}',
                       video: Video(
                         id: album.coverVideoId,
                         title: album.title,
@@ -1399,41 +1373,16 @@ class _LibraryTabState extends State<LibraryTab> {
                       ),
                       onTap: () => widget.onAlbum(album),
                     );
-                  }
-                  if (items.isEmpty) {
-                    return const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Your liked videos will appear here.',
-                        style: TextStyle(color: muted),
-                      ),
-                    );
-                  }
-                  final video = items[(i - 1 - albumCount) % items.length];
-                  final title = filter == 'Artists'
-                      ? video.artist
-                      : video.title;
-                  final subtitle = filter == 'Artists'
-                      ? 'Artist · YouTube Music'
-                      : 'Music video · ${video.artist}';
-                  return _LibraryRow(
-                    title: title,
-                    subtitle: subtitle,
-                    video: video,
-                    onTap: () => widget.onCollection(title, items: items),
-                    onMore: () => widget.onMore(video),
-                  );
-                },
-                childCount:
-                    1 +
-                    (showLikedCard ? widget.albums.length : 0) +
-                    (items.isEmpty ? 1 : items.length),
+                  },
+                  childCount:
+                      1 + (likedPlaylists.isEmpty ? 1 : likedPlaylists.length),
+                ),
               ),
             ),
-          ),
-      ],
-    );
-  }
+        ],
+      );
+    },
+  );
 }
 
 typedef AlbumPageLoader =
@@ -1456,24 +1405,25 @@ class CollectionScreen extends StatefulWidget {
     required this.videos,
     this.coverVideoId,
     this.coverUrl,
+    this.album,
     this.initialNextPageToken,
     this.onLoadPage,
     required this.onPlay,
     required this.onMore,
-    this.activeVideo,
-    this.onResume,
+    this.onSelectTab,
   });
   final String title;
   final String? subtitle;
   final List<Video> videos;
   final String? coverVideoId;
   final String? coverUrl;
+  final MusicAlbum? album;
   final String? initialNextPageToken;
   final AlbumPageLoader? onLoadPage;
-  final ValueChanged<Video> onPlay;
+  final void Function(Video video, {List<Video>? queue, String? queueTitle})
+  onPlay;
   final ValueChanged<Video> onMore;
-  final Video? activeVideo;
-  final ValueChanged<Video>? onResume;
+  final ValueChanged<int>? onSelectTab;
 
   @override
   State<CollectionScreen> createState() => _CollectionScreenState();
@@ -1571,13 +1521,26 @@ class _CollectionScreenState extends State<CollectionScreen> {
   @override
   Widget build(BuildContext context) {
     final skeletonCount = _initialLoading ? 8 : (_loadingMore ? 4 : 0);
+    final wide = MediaQuery.sizeOf(context).width > 850;
+    final currentAlbum = widget.album != null
+        ? MusicAlbum(
+            playlistId: widget.album!.playlistId,
+            title: _title,
+            artist: widget.album!.artist,
+            coverVideoId: _coverVideoId ?? widget.album!.coverVideoId,
+            coverUrl: widget.coverUrl,
+          )
+        : null;
+    final showPlaylistLike = currentAlbum != null && _title != 'Liked Songs';
     return Scaffold(
-      bottomNavigationBar: widget.activeVideo != null
-          ? _MiniPlayer(
-              video: widget.activeVideo!,
-              onTap: () => widget.onResume?.call(widget.activeVideo!),
-            )
-          : null,
+      bottomNavigationBar: _AppBottomBar(
+        selectedTab: 0,
+        showNav: !wide,
+        onSelectTab: (index) {
+          Navigator.popUntil(context, (route) => route.isFirst);
+          widget.onSelectTab?.call(index);
+        },
+      ),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -1669,13 +1632,25 @@ class _CollectionScreenState extends State<CollectionScreen> {
                       const SizedBox(height: 18),
                       Row(
                         children: [
-                          IconButton(
-                            onPressed: () {},
-                            icon: const Icon(
-                              Icons.favorite_border,
-                              color: muted,
+                          if (showPlaylistLike)
+                            AnimatedBuilder(
+                              animation: LikedPlaylistsService.instance,
+                              builder: (context, _) {
+                                final isLiked = LikedPlaylistsService.instance
+                                    .isLiked(currentAlbum.playlistId);
+                                return IconButton(
+                                  onPressed: () => LikedPlaylistsService
+                                      .instance
+                                      .toggle(currentAlbum),
+                                  icon: Icon(
+                                    isLiked
+                                        ? Icons.favorite
+                                        : Icons.favorite_border,
+                                    color: isLiked ? green : muted,
+                                  ),
+                                );
+                              },
                             ),
-                          ),
                           IconButton(
                             onPressed: () {},
                             icon: const Icon(
@@ -1691,7 +1666,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
                           IconButton.filled(
                             onPressed: _videos.isEmpty
                                 ? null
-                                : () => widget.onPlay(_videos.first),
+                                : () => widget.onPlay(
+                                    _videos.first,
+                                    queue: _videos,
+                                    queueTitle: _title,
+                                  ),
                             style: IconButton.styleFrom(
                               backgroundColor: green,
                               foregroundColor: black,
@@ -1739,7 +1718,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     return _TrackRow(
                       index: index,
                       video: video,
-                      onTap: () => widget.onPlay(video),
+                      onTap: () => widget.onPlay(
+                        video,
+                        queue: _videos,
+                        queueTitle: _title,
+                      ),
                       onMore: () => widget.onMore(video),
                     );
                   }
@@ -1755,392 +1738,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
   }
 }
 
-class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({
-    super.key,
-    required this.video,
-    required this.isLiked,
-    required this.onLike,
-  });
-  final Video video;
-  final bool isLiked;
-  final VoidCallback onLike;
-  @override
-  State<PlayerScreen> createState() => _PlayerScreenState();
-}
-
-class _PlayerScreenState extends State<PlayerScreen> {
-  late final YoutubePlayerController controller;
-  bool showLyrics = false;
-  bool liked = false;
-  @override
-  void initState() {
-    super.initState();
-    liked = widget.isLiked;
-    controller = YoutubePlayerController.fromVideoId(
-      videoId: widget.video.id,
-      autoPlay: true,
-      params: const YoutubePlayerParams(
-        showControls: true,
-        showFullscreenButton: true,
-        playsInline: true,
-        strictRelatedVideos: true,
-        origin: 'https://www.youtube-nocookie.com',
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    controller.close();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: black,
-    appBar: AppBar(
-      backgroundColor: black,
-      leading: IconButton(
-        onPressed: () => Navigator.pop(context),
-        icon: const Icon(Icons.keyboard_arrow_down, size: 30),
-      ),
-      title: const Column(
-        children: [
-          Text(
-            'PLAYING FROM MUSIC VIDEOS',
-            style: TextStyle(fontSize: 9, letterSpacing: 1.3, color: muted),
-          ),
-          Text(
-            'Youtify',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-          ),
-        ],
-      ),
-      centerTitle: true,
-      actions: [
-        IconButton(
-          onPressed: () => _listeningOn(context),
-          icon: const Icon(Icons.devices_outlined),
-        ),
-      ],
-    ),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
-      children: [
-        StreamBuilder<YoutubePlayerValue>(
-          stream: controller.stream,
-          initialData: controller.value,
-          builder: (context, snapshot) {
-            final value = snapshot.data ?? controller.value;
-            if ([101, 150, 152].contains(value.error.code))
-              return _Unavailable(video: widget.video);
-            return ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: YoutubePlayer(controller: controller, aspectRatio: 16 / 9),
-            );
-          },
-        ),
-        const SizedBox(height: 24),
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.video.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    widget.video.artist,
-                    style: const TextStyle(color: muted, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              onPressed: () {
-                setState(() => liked = !liked);
-                widget.onLike();
-              },
-              icon: Icon(
-                liked ? Icons.favorite : Icons.favorite_border,
-                color: liked ? green : muted,
-                size: 26,
-              ),
-            ),
-            IconButton(
-              onPressed: () => _more(context),
-              icon: const Icon(Icons.more_horiz, color: muted),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        Container(height: 1, color: const Color(0xff303030)),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            const CircleAvatar(
-              radius: 22,
-              backgroundColor: Color(0xff313131),
-              child: Icon(Icons.graphic_eq, color: green),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.video.artist,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  const Text(
-                    'YouTube music video',
-                    style: TextStyle(fontSize: 11, color: muted),
-                  ),
-                ],
-              ),
-            ),
-            FilledButton(
-              onPressed: () {},
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: black,
-                minimumSize: const Size(90, 34),
-              ),
-              child: const Text(
-                'Follow',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        Row(
-          children: [
-            Expanded(
-              child: _playerTab(
-                'Video',
-                !showLyrics,
-                () => setState(() => showLyrics = false),
-              ),
-            ),
-            Expanded(
-              child: _playerTab(
-                'Lyrics',
-                showLyrics,
-                () => setState(() => showLyrics = true),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        if (showLyrics)
-          Container(
-            height: 235,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.lyrics_outlined, color: green, size: 36),
-                SizedBox(height: 12),
-                Text(
-                  'Lyrics aren’t available yet',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                SizedBox(height: 6),
-                Text(
-                  'You can still enjoy the music video while we find the words.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: muted, fontSize: 12),
-                ),
-              ],
-            ),
-          )
-        else
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.queue_music, color: green),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Up next',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      Text(
-                        'More music videos for you',
-                        style: const TextStyle(color: muted, fontSize: 11),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.keyboard_arrow_right, color: muted),
-              ],
-            ),
-          ),
-      ],
-    ),
-  );
-  Widget _playerTab(String text, bool selected, VoidCallback onTap) => InkWell(
-    onTap: onTap,
-    child: Column(
-      children: [
-        Text(
-          text,
-          style: TextStyle(
-            color: selected ? Colors.white : muted,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 9),
-        Container(height: 2, color: selected ? green : Colors.transparent),
-      ],
-    ),
-  );
-  void _more(BuildContext context) => showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: const Color(0xff282828),
-    showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.favorite_border),
-            title: const Text('Add to Liked Songs'),
-            onTap: () {
-              Navigator.pop(context);
-              widget.onLike();
-              setState(() => liked = !liked);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.queue_music),
-            title: const Text('Add to queue'),
-            onTap: () => Navigator.pop(context),
-          ),
-          ListTile(
-            leading: const Icon(Icons.ios_share),
-            title: const Text('Share'),
-            onTap: () {
-              Navigator.pop(context);
-              launchUrl(
-                Uri.https('www.youtube.com', '/watch', {'v': widget.video.id}),
-                mode: LaunchMode.externalApplication,
-              );
-            },
-          ),
-        ],
-      ),
-    ),
-  );
-  void _listeningOn(BuildContext context) => showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: const Color(0xff282828),
-    showDragHandle: true,
-    builder: (context) => const SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(24, 8, 24, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Listening on',
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
-            ),
-            SizedBox(height: 18),
-            ListTile(
-              leading: Icon(Icons.phone_android, color: green),
-              title: Text('This device'),
-              subtitle: Text('Currently playing here'),
-            ),
-            ListTile(
-              leading: Icon(Icons.speaker_outlined),
-              title: Text('Connect to a speaker'),
-              subtitle: Text('Devices on your network'),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-class _Unavailable extends StatelessWidget {
-  const _Unavailable({required this.video});
-  final Video video;
-  @override
-  Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 16 / 9,
-    child: Container(
-      decoration: BoxDecoration(
-        color: const Color(0xff202020),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.ondemand_video_outlined, size: 32, color: muted),
-            const SizedBox(height: 8),
-            const Text(
-              'This video can’t play in the app',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'The owner limits embedded playback.',
-              style: TextStyle(color: muted, fontSize: 11),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: () => launchUrl(
-                Uri.https('www.youtube.com', '/watch', {'v': video.id}),
-                mode: LaunchMode.externalApplication,
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: green,
-                foregroundColor: black,
-              ),
-              child: const Text('Watch on YouTube'),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, this.activeVideo, this.onResume});
-  final Video? activeVideo;
-  final ValueChanged<Video>? onResume;
+  const SettingsScreen({super.key});
   static const options = [
     'Account',
     'Data Saver',
@@ -2163,12 +1762,7 @@ class SettingsScreen extends StatelessWidget {
         style: TextStyle(fontWeight: FontWeight.w800),
       ),
     ),
-    bottomNavigationBar: activeVideo != null
-        ? _MiniPlayer(
-            video: activeVideo!,
-            onTap: () => onResume?.call(activeVideo!),
-          )
-        : null,
+    bottomNavigationBar: const _MiniPlayer(),
     body: ListView(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
       children: [
@@ -2190,8 +1784,18 @@ class SettingsScreen extends StatelessWidget {
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute<void>(
-              builder: (_) =>
-                  ProfileScreen(activeVideo: activeVideo, onResume: onResume),
+              builder: (_) => UserProfileScreen(
+                likedCount: FavoritesService.instance.ids.length,
+                recentCount: 0,
+                onOpenSettings: () => Navigator.pop(context),
+                onOpenTaste: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const TasteSetupScreen(),
+                  ),
+                ),
+                bottomMiniPlayer: const _MiniPlayer(),
+              ),
             ),
           ),
         ),
@@ -2203,105 +1807,6 @@ class SettingsScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
             onTap: () {},
           ),
-        ),
-      ],
-    ),
-  );
-}
-
-class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key, this.activeVideo, this.onResume});
-  final Video? activeVideo;
-  final ValueChanged<Video>? onResume;
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: black,
-    appBar: AppBar(
-      backgroundColor: black,
-      title: const Text('Profile'),
-      actions: [
-        IconButton(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  SettingsScreen(activeVideo: activeVideo, onResume: onResume),
-            ),
-          ),
-          icon: const Icon(Icons.settings_outlined),
-        ),
-      ],
-    ),
-    bottomNavigationBar: activeVideo != null
-        ? _MiniPlayer(
-            video: activeVideo!,
-            onTap: () => onResume?.call(activeVideo!),
-          )
-        : null,
-    body: ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const SizedBox(height: 22),
-        const Center(
-          child: CircleAvatar(
-            radius: 55,
-            backgroundColor: Color(0xff333333),
-            child: Icon(Icons.person, size: 55, color: muted),
-          ),
-        ),
-        const SizedBox(height: 18),
-        const Center(
-          child: Text(
-            'Music lover',
-            style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900),
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Center(
-          child: Text(
-            'Your listening, your way.',
-            style: TextStyle(color: muted),
-          ),
-        ),
-        const SizedBox(height: 25),
-        Center(
-          child: OutlinedButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(builder: (_) => const TasteSetupScreen()),
-            ),
-            child: const Text('Personalize your music'),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Center(
-          child: TextButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => const AccountAccessScreen(),
-              ),
-            ),
-            child: const Text('Sign in or create an account'),
-          ),
-        ),
-        const SizedBox(height: 26),
-        const Text(
-          'Your playlists',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 12),
-        const _LibraryRow(
-          title: 'Liked Songs',
-          subtitle: 'Your favorite videos in one place',
-          icon: Icons.favorite,
-          color: Color(0xff5364d6),
-        ),
-        const _LibraryRow(
-          title: 'Recently Played',
-          subtitle: 'Pick up where you left off',
-          icon: Icons.history,
-          color: Color(0xff40717a),
         ),
       ],
     ),
@@ -2464,233 +1969,144 @@ class _TasteSetupScreenState extends State<TasteSetupScreen> {
   }
 }
 
-class AccountAccessScreen extends StatelessWidget {
-  const AccountAccessScreen({super.key});
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: black,
-    appBar: AppBar(
-      backgroundColor: black,
-      title: const Text('Welcome to Youtify'),
-    ),
-    body: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.graphic_eq, size: 66, color: green),
-            const SizedBox(height: 18),
-            const Text(
-              'Music sounds better together.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-            ),
-            const SizedBox(height: 30),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => _openEmail(context),
-                style: FilledButton.styleFrom(
-                  backgroundColor: green,
-                  foregroundColor: black,
-                  minimumSize: const Size(0, 50),
-                ),
-                child: const Text(
-                  'Create account',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () => _openEmail(context),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(0, 50),
-                ),
-                child: const Text('Log in'),
-              ),
-            ),
-            const SizedBox(height: 15),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text(
-                'Continue as guest',
-                style: TextStyle(color: muted),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-  void _openEmail(BuildContext context) => Navigator.push(
-    context,
-    MaterialPageRoute<void>(builder: (_) => const AccountFormScreen()),
-  );
-}
-
-class AccountFormScreen extends StatefulWidget {
-  const AccountFormScreen({super.key});
-  @override
-  State<AccountFormScreen> createState() => _AccountFormScreenState();
-}
-
-class _AccountFormScreenState extends State<AccountFormScreen> {
-  final email = TextEditingController();
-  final name = TextEditingController();
-  final password = TextEditingController();
-  @override
-  void dispose() {
-    email.dispose();
-    name.dispose();
-    password.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: black,
-    appBar: AppBar(
-      backgroundColor: black,
-      title: const Text('Create your account'),
-    ),
-    body: ListView(
-      padding: const EdgeInsets.all(22),
-      children: [
-        const Text(
-          'Your music starts here',
-          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 7),
-        const Text(
-          'Set up a profile to make Youtify yours.',
-          style: TextStyle(color: muted),
-        ),
-        const SizedBox(height: 25),
-        _accountField(
-          'Email address',
-          email,
-          keyboard: TextInputType.emailAddress,
-        ),
-        const SizedBox(height: 14),
-        _accountField('Name', name),
-        const SizedBox(height: 14),
-        _accountField('Password', password, obscure: true),
-        const SizedBox(height: 24),
-        FilledButton(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => const TasteSetupScreen(finishToHome: true),
-            ),
-          ),
-          style: FilledButton.styleFrom(
-            backgroundColor: green,
-            foregroundColor: black,
-            minimumSize: const Size(0, 50),
-          ),
-          child: const Text(
-            'Continue',
-            style: TextStyle(fontWeight: FontWeight.w800),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Account setup is a UI preview. Sign in will be connected later.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: muted, fontSize: 11),
-        ),
-      ],
-    ),
-  );
-  Widget _accountField(
-    String label,
-    TextEditingController controller, {
-    bool obscure = false,
-    TextInputType? keyboard,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-      ),
-      const SizedBox(height: 7),
-      TextField(
-        controller: controller,
-        obscureText: obscure,
-        keyboardType: keyboard,
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: surface,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(5),
-            borderSide: BorderSide.none,
-          ),
-        ),
-      ),
-    ],
-  );
-}
-
 class _MiniPlayer extends StatelessWidget {
-  const _MiniPlayer({required this.video, required this.onTap});
-  final Video video;
-  final VoidCallback onTap;
+  const _MiniPlayer();
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        height: 58,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: const Color(0xff333333),
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: PlayerService.instance,
+    builder: (context, _) {
+      final player = PlayerService.instance;
+      final video = player.currentVideo;
+      if (video == null) return const SizedBox.shrink();
+
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+        child: InkWell(
+          onTap: () => Navigator.of(context).push(PlayerScreen.route()),
           borderRadius: BorderRadius.circular(6),
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: _Thumbnail(video: video, size: 40),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Container(
+              color: const Color(0xff2a3236),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    video.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                  SizedBox(
+                    height: 56,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Row(
+                        children: [
+                          PulseEffect(
+                            active: player.isLoading,
+                            minOpacity: 0.5,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: _Thumbnail(video: video, size: 42),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  video.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  video.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _LikeButton(video: video, size: 20),
+                          IconButton(
+                            onPressed: player.togglePlayPause,
+                            icon: Icon(
+                              player.isPlaying ? Icons.pause : Icons.play_arrow,
+                              size: 28,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  Text(
-                    video.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 9, color: muted),
+                  LinearProgressIndicator(
+                    value: player.isLoading ? null : player.progress,
+                    minHeight: 2,
+                    backgroundColor: Colors.white12,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      player.isLoading ? green : Colors.white,
+                    ),
                   ),
                 ],
               ),
             ),
-            const Icon(Icons.devices_outlined, size: 18, color: muted),
-            const SizedBox(width: 13),
-            const Icon(Icons.play_circle_filled, size: 29, color: Colors.white),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _AppBottomBar extends StatelessWidget {
+  const _AppBottomBar({
+    required this.selectedTab,
+    required this.onSelectTab,
+    required this.showNav,
+  });
+
+  final int selectedTab;
+  final ValueChanged<int> onSelectTab;
+  final bool showNav;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const _MiniPlayer(),
+      if (showNav)
+        NavigationBar(
+          height: 67,
+          backgroundColor: Colors.black,
+          indicatorColor: Colors.transparent,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          selectedIndex: selectedTab,
+          onDestinationSelected: onSelectTab,
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home_filled, color: green),
+              label: 'Home',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.search),
+              selectedIcon: Icon(Icons.search, color: green),
+              label: 'Search',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.library_music_outlined),
+              selectedIcon: Icon(Icons.library_music, color: green),
+              label: 'Your Library',
+            ),
           ],
         ),
-      ),
-    ),
+    ],
   );
 }
 
@@ -2753,6 +2169,7 @@ class _AlbumShelf extends StatelessWidget {
             ),
             subtitle: 'Album · ${album.artist}',
             imageUrl: album.coverUrl,
+            showLike: false,
             onTap: () => onTap(album),
           ),
         );
@@ -2796,11 +2213,13 @@ class _CoverCard extends StatelessWidget {
     required this.onTap,
     this.subtitle,
     this.imageUrl,
+    this.showLike = true,
   });
   final Video video;
   final VoidCallback onTap;
   final String? subtitle;
   final String? imageUrl;
+  final bool showLike;
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
@@ -2818,6 +2237,18 @@ class _CoverCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(5),
                   child: _Thumbnail(video: video, imageUrl: imageUrl),
                 ),
+                if (showLike)
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        color: Color(0x99000000),
+                        shape: BoxShape.circle,
+                      ),
+                      child: _LikeButton(video: video, size: 18),
+                    ),
+                  ),
                 Align(
                   alignment: Alignment.bottomRight,
                   child: Padding(
@@ -2861,8 +2292,46 @@ class _CoverCard extends StatelessWidget {
 }
 
 class _QuickTile extends StatelessWidget {
-  const _QuickTile({required this.video, required this.onTap});
+  const _QuickTile({required this.video, required this.onTap, this.imageUrl});
   final Video video;
+  final VoidCallback onTap;
+  final String? imageUrl;
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(5),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(5),
+      child: Container(
+        color: const Color(0xff2a2a2a),
+        child: Row(
+          children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: _Thumbnail(video: video, imageUrl: imageUrl),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                video.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _LikedQuickTile extends StatelessWidget {
+  const _LikedQuickTile({required this.onTap});
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => InkWell(
@@ -2874,17 +2343,30 @@ class _QuickTile extends StatelessWidget {
         color: const Color(0xff2a2a2a),
         child: Row(
           children: [
-            AspectRatio(aspectRatio: 1, child: _Thumbnail(video: video)),
+            AspectRatio(
+              aspectRatio: 1,
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xff5038a5), Color(0xff263b88)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.favorite,
+                  color: Colors.white,
+                  size: 24,
+                ),
+              ),
+            ),
             const SizedBox(width: 9),
-            Expanded(
+            const Expanded(
               child: Text(
-                video.title,
+                'Liked Songs',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 11,
-                ),
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 11),
               ),
             ),
             const SizedBox(width: 8),
@@ -2928,17 +2410,23 @@ class _Thumbnail extends StatelessWidget {
   final double? size;
   final String? imageUrl;
   @override
-  Widget build(BuildContext context) => Image.network(
-    imageUrl ?? 'https://i.ytimg.com/vi/${video.id}/hqdefault.jpg',
-    width: size,
-    height: size,
-    fit: BoxFit.cover,
-    errorBuilder: (_, __, ___) => Container(
-      color: const Color(0xff333333),
-      alignment: Alignment.center,
-      child: const Icon(Icons.music_note, color: muted, size: 36),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final resolvedUrl = (imageUrl ?? video.resolvedArtworkUrl).replaceAll(
+      '/hqdefault.jpg',
+      '/mqdefault.jpg',
+    );
+    return Image.network(
+      resolvedUrl,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => Container(
+        color: const Color(0xff333333),
+        alignment: Alignment.center,
+        child: const Icon(Icons.music_note, color: muted, size: 36),
+      ),
+    );
+  }
 }
 
 class _LikedSongsCard extends StatelessWidget {
@@ -2984,7 +2472,6 @@ class _LibraryRow extends StatelessWidget {
     this.icon,
     this.color,
     this.onTap,
-    this.onMore,
   });
   final String title;
   final String subtitle;
@@ -2992,7 +2479,6 @@ class _LibraryRow extends StatelessWidget {
   final IconData? icon;
   final Color? color;
   final VoidCallback? onTap;
-  final VoidCallback? onMore;
   @override
   Widget build(BuildContext context) => ListTile(
     onTap: onTap,
@@ -3027,10 +2513,7 @@ class _LibraryRow extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(fontSize: 10, color: muted),
     ),
-    trailing: IconButton(
-      onPressed: onMore,
-      icon: const Icon(Icons.more_vert, color: muted, size: 20),
-    ),
+    trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
   );
 }
 
@@ -3070,10 +2553,39 @@ class _TrackRow extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(color: muted, fontSize: 11),
     ),
-    trailing: IconButton(
-      onPressed: onMore,
-      icon: const Icon(Icons.more_vert, size: 20, color: muted),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _LikeButton(video: video, size: 20),
+        IconButton(
+          onPressed: onMore,
+          icon: const Icon(Icons.more_vert, size: 20, color: muted),
+        ),
+      ],
     ),
+  );
+}
+
+class _LikeButton extends StatelessWidget {
+  const _LikeButton({required this.video, this.size = 22});
+  final Video video;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: FavoritesService.instance,
+    builder: (context, _) {
+      final isLiked = FavoritesService.instance.isFavorite(video.id);
+      return IconButton(
+        onPressed: () => FavoritesService.instance.toggle(video),
+        visualDensity: VisualDensity.compact,
+        icon: Icon(
+          isLiked ? Icons.favorite : Icons.favorite_border,
+          color: isLiked ? green : muted,
+          size: size,
+        ),
+      );
+    },
   );
 }
 

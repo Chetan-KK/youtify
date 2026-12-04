@@ -1,0 +1,679 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:just_audio/just_audio.dart' as ja;
+import 'package:just_audio_background/just_audio_background.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/media_models.dart';
+import 'favorites_service.dart';
+
+class PlayerService extends ChangeNotifier {
+  PlayerService._();
+  static final instance = PlayerService._();
+
+  static const _bgChannel = MethodChannel('youtify/bg_service');
+  static const _stateKey = 'youtify_playback_state_v1';
+
+  Timer? _webTimer;
+
+  ja.AudioPlayer? _audioPlayer;
+  StreamSubscription<ja.PlayerState>? _audioStateSub;
+  StreamSubscription<Duration>? _audioPosSub;
+  StreamSubscription<Duration?>? _audioDurSub;
+
+  bool _initialized = false;
+  bool _usingNativeAudio = false;
+  bool _needsRestoreLoad = false;
+  Duration? _pendingResumePosition;
+  DateTime _lastPersistedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Video? _currentVideo;
+  List<Video> _queue = const [];
+  String _queueTitle = 'Youtify';
+  int _currentIndex = -1;
+
+  bool _isPlaying = false;
+  bool _desiredPlaying = false;
+  bool _isBuffering = false;
+  bool _isShuffle = false;
+  bool _isRepeat = false;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  int? _errorCode;
+
+  DateTime _playPauseLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastProgressAt = DateTime.now();
+  int _stallRecoveryStage = 0;
+  Duration? _seekingTo;
+
+  Video? get currentVideo => _currentVideo;
+  List<Video> get queue => List.unmodifiable(_queue);
+  String get queueTitle => _queueTitle;
+  int get currentIndex => _currentIndex;
+
+  bool get isPlaying => _isPlaying;
+  bool get isBuffering => _isBuffering;
+  bool get isBackgroundAudio => true;
+  bool get usesWebView => _currentVideo != null && !_usingNativeAudio;
+  bool get isLoading =>
+      _currentVideo != null &&
+      (_isBuffering ||
+          (_desiredPlaying &&
+              _duration == Duration.zero &&
+              _errorCode == null));
+  bool get isShuffle => _isShuffle;
+  bool get isRepeat => _isRepeat;
+  Duration get position => _position;
+  Duration get duration => _duration;
+  int? get errorCode => _errorCode;
+
+  bool get inPlaylist => _queue.length > 1 && _currentIndex >= 0;
+  bool get canPrevious => inPlaylist && _currentIndex > 0;
+  bool get canNext => inPlaylist && _currentIndex < _queue.length - 1;
+
+  double get progress {
+    if (_duration.inMilliseconds <= 0) return 0;
+    return (_position.inMilliseconds / _duration.inMilliseconds).clamp(
+      0.0,
+      1.0,
+    );
+  }
+
+  Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
+    _bgChannel.setMethodCallHandler(_handleNativeAction);
+    FavoritesService.instance.addListener(_syncNotification);
+    try {
+      await JustAudioBackground.init(
+        androidNotificationChannelId: 'com.example.youtify.audio',
+        androidNotificationChannelName: 'Youtify Playback',
+        androidNotificationOngoing: true,
+      );
+    } catch (e) {
+      debugPrint('JustAudioBackground init failed: $e');
+    }
+    await _restoreState();
+  }
+
+  Future<void> _handleNativeAction(MethodCall call) async {
+    if (call.method != 'onMediaAction') return;
+    final args = call.arguments as Map?;
+    final action = args?['action'] as String?;
+    final value = (args?['value'] as num?)?.toInt();
+    switch (action) {
+      case 'play':
+        if (!_isPlaying) await togglePlayPause();
+      case 'pause':
+        if (_isPlaying) await togglePlayPause();
+      case 'toggle':
+        await togglePlayPause();
+      case 'next':
+        next();
+      case 'previous':
+        previous();
+      case 'seek':
+        if (value != null) {
+          await seekTo(Duration(milliseconds: value));
+        }
+      case 'like':
+        final video = _currentVideo;
+        if (video != null) {
+          await FavoritesService.instance.toggle(video);
+          _syncNotification();
+        }
+    }
+  }
+
+  void _syncNotification() {
+    final video = _currentVideo;
+    if (video == null ||
+        _usingNativeAudio ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    _bgChannel
+        .invokeMethod<void>('updatePlayback', {
+          'title': video.title,
+          'artist': video.artist,
+          'artwork': video.resolvedArtworkUrl,
+          'isPlaying': _isPlaying,
+          'positionMs': _position.inMilliseconds,
+          'durationMs': _duration.inMilliseconds,
+          'isLiked': FavoritesService.instance.isFavorite(video.id),
+        })
+        .catchError((_) {});
+  }
+
+  Future<void> _restoreState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_stateKey);
+      if (raw == null || raw.isEmpty) return;
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final videoJson = data['video'] as Map<String, dynamic>?;
+      if (videoJson == null) return;
+      final restored = Video.fromJson(videoJson);
+      if (restored.id.isEmpty) return;
+
+      _currentVideo = restored;
+      _queueTitle = data['queueTitle'] as String? ?? 'Youtify';
+      final rawQueue = data['queue'] as List? ?? [];
+      _queue = rawQueue
+          .whereType<Map<String, dynamic>>()
+          .map(Video.fromJson)
+          .where((v) => v.id.isNotEmpty)
+          .toList();
+      _currentIndex = (data['currentIndex'] as num?)?.toInt() ?? -1;
+      _position = Duration(
+        milliseconds: (data['positionMs'] as num?)?.toInt() ?? 0,
+      );
+      _duration = Duration(
+        milliseconds: (data['durationMs'] as num?)?.toInt() ?? 0,
+      );
+      _usingNativeAudio = restored.hasBackgroundAudio;
+      _needsRestoreLoad = true;
+      _isPlaying = false;
+      _desiredPlaying = false;
+      _isBuffering = false;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _persistState({bool force = false}) async {
+    final video = _currentVideo;
+    if (video == null) return;
+    final now = DateTime.now();
+    if (!force &&
+        now.difference(_lastPersistedAt) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastPersistedAt = now;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _stateKey,
+        jsonEncode({
+          'video': video.toJson(),
+          'queueTitle': _queueTitle,
+          'queue': _queue.take(50).map((v) => v.toJson()).toList(),
+          'currentIndex': _currentIndex,
+          'positionMs': _position.inMilliseconds,
+          'durationMs': _duration.inMilliseconds,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<String?> _evalWebJs(String script) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await _bgChannel.invokeMethod<String>('evalJs', {
+        'script': script,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _ensureWebTimer() {
+    _webTimer ??= Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) => _pollWebVideo(),
+    );
+  }
+
+  Future<void> _pollWebVideo() async {
+    if (_currentVideo == null || _usingNativeAudio) return;
+    try {
+      final raw = await _evalWebJs('''
+        (function() {
+          var p = document.getElementById('movie_player');
+          var v = document.querySelector('video');
+          if (!p && !v) return "";
+          var state = (p && typeof p.getPlayerState === 'function') ? p.getPlayerState() : (v && v.ended ? 0 : (v && v.paused ? 2 : 1));
+          var t = (p && typeof p.getCurrentTime === 'function') ? p.getCurrentTime() : (v ? v.currentTime : 0);
+          var d = (p && typeof p.getDuration === 'function') ? p.getDuration() : (v ? v.duration : 0);
+          if (${_desiredPlaying ? 'true' : 'false'} && state === 2) {
+            if (p && typeof p.playVideo === 'function') p.playVideo();
+            else if (v) v.play().catch(function(){});
+          }
+          return JSON.stringify({
+            t: isFinite(t) ? t : 0,
+            d: isFinite(d) ? d : 0,
+            s: state
+          });
+        })();
+      ''');
+      if (raw == null || raw.isEmpty || raw == 'null' || raw == '""') {
+        await _checkStallRecovery(t: _position.inMilliseconds / 1000.0);
+        return;
+      }
+      dynamic decoded = jsonDecode(raw);
+      if (decoded is String) {
+        if (decoded.isEmpty) return;
+        decoded = jsonDecode(decoded);
+      }
+      if (decoded is! Map<String, dynamic>) return;
+
+      final t = (decoded['t'] as num?)?.toDouble() ?? 0;
+      final d = (decoded['d'] as num?)?.toDouble() ?? 0;
+      final ytState = (decoded['s'] as num?)?.toInt() ?? -1;
+      // YouTube getPlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
+      final ended = ytState == 0;
+      final paused = ytState == 2 || ytState == 5 || ytState == -1;
+      final isPlayingState = ytState == 1;
+
+      var changed = false;
+      if (d > 0) {
+        final nextDur = Duration(milliseconds: (d * 1000).round());
+        if (_duration != nextDur) {
+          _duration = nextDur;
+          _lastProgressAt = DateTime.now();
+          changed = true;
+        }
+        final resumeAt = _pendingResumePosition;
+        if (resumeAt != null && resumeAt > Duration.zero) {
+          _pendingResumePosition = null;
+          await seekTo(resumeAt);
+        }
+      }
+
+      final nextPos = Duration(milliseconds: (t * 1000).round());
+      final isTimeAdvancing =
+          (nextPos - _position).abs() >= const Duration(milliseconds: 100) &&
+          _seekingTo == null;
+      if (isTimeAdvancing || !_desiredPlaying) {
+        _lastProgressAt = DateTime.now();
+        _stallRecoveryStage = 0;
+      }
+      final targetSeek = _seekingTo;
+      if (targetSeek != null) {
+        final reachedTarget =
+            (nextPos - targetSeek).abs() <= const Duration(seconds: 2);
+        if (reachedTarget || DateTime.now().isAfter(_seekLockUntil)) {
+          _seekingTo = null;
+          _position = _duration > Duration.zero && nextPos > _duration
+              ? _duration
+              : nextPos;
+          changed = true;
+        }
+      } else if (DateTime.now().isAfter(_seekLockUntil)) {
+        if ((nextPos - _position).abs() >= const Duration(milliseconds: 200)) {
+          _position = _duration > Duration.zero && nextPos > _duration
+              ? _duration
+              : nextPos;
+          changed = true;
+          _persistState();
+        }
+      }
+
+      final buffering =
+          d <= 0 ||
+          (_seekingTo != null && !isPlayingState) ||
+          (ytState == 3 && !isPlayingState && !isTimeAdvancing);
+      if (_isBuffering != buffering) {
+        _isBuffering = buffering;
+        changed = true;
+      }
+
+      if (DateTime.now().isAfter(_playPauseLockUntil) && _seekingTo == null) {
+        final playing = isPlayingState || (_desiredPlaying && ytState == 3);
+        if (_isPlaying != playing && !paused) {
+          _isPlaying = playing;
+          _desiredPlaying = playing;
+          changed = true;
+        } else if (paused && _isPlaying && !_desiredPlaying) {
+          _isPlaying = false;
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        notifyListeners();
+        _syncNotification();
+      }
+
+      if (ended) {
+        if (_isRepeat && _currentVideo != null) {
+          await seekTo(Duration.zero);
+          await _evalWebJs(
+            "var p=document.getElementById('movie_player');if(p&&p.playVideo)p.playVideo();else{var v=document.querySelector('video');if(v)v.play();}",
+          );
+        } else if (canNext) {
+          next();
+        } else {
+          await _bgChannel.invokeMethod<void>('stop');
+        }
+      } else {
+        await _checkStallRecovery(t: t);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _checkStallRecovery({required double t}) async {
+    if (!_desiredPlaying || _currentVideo == null || _usingNativeAudio) return;
+    if (_duration == Duration.zero) {
+      // Wait for initial page load to finish without interrupting it with reloads.
+      return;
+    }
+    final stalledFor = DateTime.now().difference(_lastProgressAt);
+    if (stalledFor >= const Duration(seconds: 25) && _stallRecoveryStage <= 2) {
+      _stallRecoveryStage = 3;
+      _lastProgressAt = DateTime.now();
+      await _playDesktopWebYoutube(_currentVideo!, resumeFrom: _position);
+      return;
+    }
+    if (stalledFor >= const Duration(seconds: 8) && _stallRecoveryStage < 2) {
+      _stallRecoveryStage = 2;
+      await _evalWebJs(
+        "var p=document.getElementById('movie_player');if(p&&p.seekTo){p.seekTo($t,true);if(p.playVideo)p.playVideo();}else{var v=document.querySelector('video');if(v){v.currentTime=$t;v.play().catch(function(){});}}",
+      );
+      return;
+    }
+    if (stalledFor >= const Duration(seconds: 4) && _stallRecoveryStage < 1) {
+      _stallRecoveryStage = 1;
+      await _evalWebJs(
+        "var p=document.getElementById('movie_player');if(p&&p.playVideo)p.playVideo();else{var v=document.querySelector('video');if(v)v.play().catch(function(){});}",
+      );
+    }
+  }
+
+  void _ensureAudioPlayer() {
+    if (_audioPlayer != null) return;
+    final player = ja.AudioPlayer();
+    _audioPlayer = player;
+
+    _audioStateSub = player.playerStateStream.listen((state) {
+      if (!_usingNativeAudio) return;
+      final buffering =
+          state.processingState == ja.ProcessingState.loading ||
+          state.processingState == ja.ProcessingState.buffering;
+      var changed = false;
+      if (_isBuffering != buffering) {
+        _isBuffering = buffering;
+        changed = true;
+      }
+      if (DateTime.now().isAfter(_playPauseLockUntil) &&
+          _isPlaying != state.playing) {
+        _isPlaying = state.playing;
+        _desiredPlaying = state.playing;
+        changed = true;
+      }
+      if (changed) {
+        notifyListeners();
+        _syncNotification();
+      }
+
+      if (state.processingState == ja.ProcessingState.completed) {
+        if (_isRepeat && _currentVideo != null) {
+          _position = Duration.zero;
+          _desiredPlaying = true;
+          _isPlaying = true;
+          notifyListeners();
+          player.seek(Duration.zero);
+          player.play();
+        } else if (canNext) {
+          next();
+        } else {
+          _isPlaying = false;
+          _desiredPlaying = false;
+          notifyListeners();
+        }
+      }
+    });
+
+    _audioPosSub = player.positionStream.listen((pos) {
+      if (!_usingNativeAudio) return;
+      if (DateTime.now().isBefore(_seekLockUntil)) return;
+      if ((pos - _position).abs() >= const Duration(milliseconds: 200)) {
+        _position = pos;
+        notifyListeners();
+        _persistState();
+      }
+    });
+
+    _audioDurSub = player.durationStream.listen((dur) {
+      if (!_usingNativeAudio || dur == null) return;
+      if (_duration != dur) {
+        _duration = dur;
+        notifyListeners();
+      }
+    });
+  }
+
+  void playTrack(Video video, {List<Video>? queue, String? queueTitle}) {
+    _needsRestoreLoad = false;
+    _pendingResumePosition = null;
+    if (queue != null && queue.length > 1) {
+      _queue = List<Video>.from(queue);
+      _queueTitle = (queueTitle != null && queueTitle.isNotEmpty)
+          ? queueTitle
+          : 'Playlist';
+      _currentIndex = _queue.indexWhere((item) => item.id == video.id);
+      if (_currentIndex < 0) {
+        _queue = const [];
+        _queueTitle = 'Youtify';
+      }
+    } else {
+      _queue = const [];
+      _queueTitle = 'Youtify';
+      _currentIndex = -1;
+    }
+
+    if (video.hasBackgroundAudio) {
+      _playNativeAudio(video);
+    } else {
+      _playDesktopWebYoutube(video);
+    }
+  }
+
+  Future<void> _playNativeAudio(Video video) async {
+    _usingNativeAudio = true;
+    try {
+      await _bgChannel.invokeMethod<void>('stop');
+    } catch (_) {}
+
+    _currentVideo = video;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _errorCode = null;
+    _desiredPlaying = true;
+    _isPlaying = true;
+    _isBuffering = true;
+    _lastProgressAt = DateTime.now();
+    _stallRecoveryStage = 0;
+    _playPauseLockUntil = DateTime.now().add(const Duration(milliseconds: 900));
+    notifyListeners();
+    _persistState(force: true);
+
+    _ensureAudioPlayer();
+    final player = _audioPlayer!;
+    try {
+      await player.setAudioSource(
+        ja.AudioSource.uri(
+          Uri.parse(video.audioUrl!),
+          tag: MediaItem(
+            id: video.id,
+            album: _queueTitle,
+            title: video.title,
+            artist: video.artist,
+            artUri: Uri.tryParse(video.resolvedArtworkUrl),
+          ),
+        ),
+        initialPosition: _pendingResumePosition,
+      );
+      _pendingResumePosition = null;
+      await player.play();
+    } catch (_) {
+      _isBuffering = false;
+      _isPlaying = false;
+      _desiredPlaying = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _playDesktopWebYoutube(
+    Video video, {
+    Duration? resumeFrom,
+  }) async {
+    _usingNativeAudio = false;
+    _audioPlayer?.pause();
+
+    _currentVideo = video;
+    _position = resumeFrom ?? Duration.zero;
+    _duration = resumeFrom != null ? _duration : Duration.zero;
+    _pendingResumePosition = resumeFrom;
+    _errorCode = null;
+    _desiredPlaying = true;
+    _isPlaying = true;
+    _isBuffering = true;
+    _lastProgressAt = DateTime.now();
+    _stallRecoveryStage = 0;
+    _playPauseLockUntil = DateTime.now().add(
+      const Duration(milliseconds: 1200),
+    );
+    notifyListeners();
+    _persistState(force: true);
+
+    _ensureWebTimer();
+    try {
+      await _bgChannel.invokeMethod<void>('loadUrl', {
+        'url': 'https://www.youtube.com/watch?v=${video.id}',
+        'title': video.title,
+        'artist': video.artist,
+        'artwork': video.resolvedArtworkUrl,
+      });
+      _syncNotification();
+    } catch (_) {}
+  }
+
+  void next() {
+    if (!canNext) return;
+    _currentIndex++;
+    final target = _queue[_currentIndex];
+    if (target.hasBackgroundAudio) {
+      _playNativeAudio(target);
+    } else {
+      _playDesktopWebYoutube(target);
+    }
+  }
+
+  void previous() {
+    if (!canPrevious) return;
+    _currentIndex--;
+    final target = _queue[_currentIndex];
+    if (target.hasBackgroundAudio) {
+      _playNativeAudio(target);
+    } else {
+      _playDesktopWebYoutube(target);
+    }
+  }
+
+  Future<void> togglePlayPause() async {
+    if (_needsRestoreLoad && _currentVideo != null) {
+      _needsRestoreLoad = false;
+      final resumeAt = _position;
+      final video = _currentVideo!;
+      if (video.hasBackgroundAudio) {
+        _pendingResumePosition = resumeAt;
+        await _playNativeAudio(video);
+      } else {
+        await _playDesktopWebYoutube(video, resumeFrom: resumeAt);
+      }
+      return;
+    }
+
+    _playPauseLockUntil = DateTime.now().add(const Duration(milliseconds: 700));
+    if (_usingNativeAudio && _audioPlayer != null) {
+      if (_isPlaying) {
+        _desiredPlaying = false;
+        _isPlaying = false;
+        notifyListeners();
+        await _audioPlayer!.pause();
+        _persistState(force: true);
+      } else {
+        _desiredPlaying = true;
+        _isPlaying = true;
+        notifyListeners();
+        await _audioPlayer!.play();
+      }
+      return;
+    }
+
+    if (_isPlaying) {
+      _desiredPlaying = false;
+      _isPlaying = false;
+      notifyListeners();
+      _syncNotification();
+      await _evalWebJs(
+        "var p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();else{var v=document.querySelector('video');if(v)v.pause();}",
+      );
+      _persistState(force: true);
+    } else {
+      _desiredPlaying = true;
+      _isPlaying = true;
+      notifyListeners();
+      _syncNotification();
+      await _evalWebJs(
+        "var p=document.getElementById('movie_player');if(p&&p.playVideo)p.playVideo();else{var v=document.querySelector('video');if(v)v.play();}",
+      );
+    }
+  }
+
+  Future<void> seekTo(Duration target) async {
+    final clamped = _duration > Duration.zero && target > _duration
+        ? _duration
+        : (target < Duration.zero ? Duration.zero : target);
+    _seekLockUntil = DateTime.now().add(const Duration(seconds: 3));
+    _playPauseLockUntil = DateTime.now().add(const Duration(seconds: 3));
+    _seekingTo = clamped;
+    _position = clamped;
+    _isBuffering = true;
+    notifyListeners();
+    _syncNotification();
+    _persistState(force: true);
+    if (_needsRestoreLoad) {
+      _pendingResumePosition = clamped;
+      return;
+    }
+
+    if (_usingNativeAudio && _audioPlayer != null) {
+      await _audioPlayer!.seek(clamped);
+      return;
+    }
+
+    final seconds = clamped.inMilliseconds / 1000.0;
+    await _evalWebJs(
+      "var p=document.getElementById('movie_player');if(p&&p.seekTo){p.seekTo($seconds,true);${_desiredPlaying ? 'if(p.playVideo)p.playVideo();' : ''}}else{var v=document.querySelector('video');if(v){v.currentTime=$seconds;${_desiredPlaying ? 'v.play().catch(function(){});' : ''}}}",
+    );
+  }
+
+  void toggleShuffle() {
+    _isShuffle = !_isShuffle;
+    notifyListeners();
+  }
+
+  void toggleRepeat() {
+    _isRepeat = !_isRepeat;
+    if (_usingNativeAudio && _audioPlayer != null) {
+      _audioPlayer!.setLoopMode(_isRepeat ? ja.LoopMode.one : ja.LoopMode.off);
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _webTimer?.cancel();
+    _audioStateSub?.cancel();
+    _audioPosSub?.cancel();
+    _audioDurSub?.cancel();
+    _audioPlayer?.dispose();
+    super.dispose();
+  }
+}

@@ -1,0 +1,382 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+const spotifyGreen = Color(0xff1ed760);
+const spotifyBlack = Color(0xff121212);
+const spotifySurface = Color(0xff242424);
+const spotifyFieldBg = Color(0xff3e3e3e);
+const spotifyMuted = Color(0xffb3b3b3);
+
+class SpotifyPrimaryButton extends StatelessWidget {
+  const SpotifyPrimaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.loading = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    height: 50,
+    child: FilledButton(
+      onPressed: loading ? null : onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: spotifyGreen,
+        disabledBackgroundColor: spotifyGreen.withValues(alpha: 0.45),
+        foregroundColor: spotifyBlack,
+        shape: const StadiumBorder(),
+      ),
+      child: loading
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                color: spotifyBlack,
+              ),
+            )
+          : Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+            ),
+    ),
+  );
+}
+
+class SpotifyOutlinedButton extends StatelessWidget {
+  const SpotifyOutlinedButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    height: 50,
+    child: OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.white,
+        side: const BorderSide(color: Color(0xff555555)),
+        shape: const StadiumBorder(),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 20),
+            const SizedBox(width: 10),
+          ],
+          Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class SpotifyTextField extends StatefulWidget {
+  const SpotifyTextField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.hint,
+    this.helper,
+    this.obscure = false,
+    this.keyboardType,
+    this.textInputAction,
+    this.autofocus = false,
+    this.onSubmitted,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String? hint;
+  final String? helper;
+  final bool obscure;
+  final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final bool autofocus;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  State<SpotifyTextField> createState() => _SpotifyTextFieldState();
+}
+
+class _SpotifyTextFieldState extends State<SpotifyTextField> {
+  late bool _hidden = widget.obscure;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        widget.label,
+        style: const TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w900,
+          letterSpacing: -.3,
+        ),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: widget.controller,
+        obscureText: _hidden,
+        keyboardType: widget.keyboardType,
+        textInputAction: widget.textInputAction,
+        autofocus: widget.autofocus,
+        onSubmitted: widget.onSubmitted,
+        style: const TextStyle(color: Colors.white, fontSize: 16),
+        decoration: InputDecoration(
+          hintText: widget.hint,
+          hintStyle: const TextStyle(color: Color(0xff8e8e8e)),
+          filled: true,
+          fillColor: spotifyFieldBg,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 15,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(5),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(5),
+            borderSide: const BorderSide(color: Colors.white, width: 1.2),
+          ),
+          suffixIcon: widget.obscure
+              ? IconButton(
+                  onPressed: () => setState(() => _hidden = !_hidden),
+                  icon: Icon(
+                    _hidden ? Icons.visibility_off : Icons.visibility,
+                    color: spotifyMuted,
+                  ),
+                )
+              : null,
+        ),
+      ),
+      if (widget.helper != null) ...[
+        const SizedBox(height: 8),
+        Text(
+          widget.helper!,
+          style: const TextStyle(color: spotifyMuted, fontSize: 12),
+        ),
+      ],
+    ],
+  );
+}
+
+class SpotifyOtpInput extends StatefulWidget {
+  const SpotifyOtpInput({super.key, required this.onChanged, this.onCompleted});
+
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onCompleted;
+
+  @override
+  State<SpotifyOtpInput> createState() => _SpotifyOtpInputState();
+}
+
+class _SpotifyOtpInputState extends State<SpotifyOtpInput> {
+  final _controllers = List.generate(6, (_) => TextEditingController());
+  final _nodes = List.generate(6, (_) => FocusNode());
+
+  @override
+  void dispose() {
+    for (final c in _controllers) {
+      c.dispose();
+    }
+    for (final n in _nodes) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  String get _code => _controllers.map((c) => c.text).join();
+
+  void _handleInput(int index, String value) {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    if (digits.length > 1) {
+      for (var i = 0; i < 6; i++) {
+        _controllers[i].text = i < digits.length ? digits[i] : '';
+      }
+      final nextIndex = digits.length.clamp(0, 5);
+      _nodes[nextIndex].requestFocus();
+    } else if (digits.isNotEmpty) {
+      _controllers[index].text = digits;
+      if (index < 5) {
+        _nodes[index + 1].requestFocus();
+      } else {
+        _nodes[index].unfocus();
+      }
+    } else if (index > 0) {
+      _nodes[index - 1].requestFocus();
+    }
+
+    final code = _code;
+    widget.onChanged(code);
+    if (code.length == 6) {
+      widget.onCompleted?.call(code);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: List.generate(
+      6,
+      (i) => SizedBox(
+        width: 46,
+        height: 56,
+        child: TextField(
+          controller: _controllers[i],
+          focusNode: _nodes[i],
+          autofocus: i == 0,
+          textAlign: TextAlign.center,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+          decoration: InputDecoration(
+            counterText: '',
+            filled: true,
+            fillColor: spotifyFieldBg,
+            contentPadding: EdgeInsets.zero,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: const BorderSide(color: spotifyGreen, width: 1.5),
+            ),
+          ),
+          onChanged: (value) => _handleInput(i, value),
+        ),
+      ),
+    ),
+  );
+}
+
+class SkeletonBox extends StatefulWidget {
+  const SkeletonBox({
+    super.key,
+    this.width,
+    required this.height,
+    this.radius = 4,
+  });
+
+  final double? width;
+  final double height;
+  final double radius;
+
+  @override
+  State<SkeletonBox> createState() => _SkeletonBoxState();
+}
+
+class _SkeletonBoxState extends State<SkeletonBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller,
+    builder: (context, _) => Container(
+      width: widget.width,
+      height: widget.height,
+      decoration: BoxDecoration(
+        color: Color.lerp(
+          const Color(0xff222222),
+          const Color(0xff333333),
+          _controller.value,
+        ),
+        borderRadius: BorderRadius.circular(widget.radius),
+      ),
+    ),
+  );
+}
+
+class PulseEffect extends StatefulWidget {
+  const PulseEffect({
+    super.key,
+    required this.active,
+    required this.child,
+    this.minOpacity = 0.55,
+  });
+
+  final bool active;
+  final Widget child;
+  final double minOpacity;
+
+  @override
+  State<PulseEffect> createState() => _PulseEffectState();
+}
+
+class _PulseEffectState extends State<PulseEffect>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 850),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _controller.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant PulseEffect oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    } else if (!widget.active && _controller.isAnimating) {
+      _controller.stop();
+      _controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.active) return widget.child;
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final opacity = 1.0 - (_controller.value * (1.0 - widget.minOpacity));
+        return Opacity(opacity: opacity, child: child);
+      },
+      child: widget.child,
+    );
+  }
+}
