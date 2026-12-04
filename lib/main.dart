@@ -672,11 +672,14 @@ class _SideNavigation extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
-            Icon(Icons.graphic_eq, color: green, size: 30),
-            SizedBox(width: 8),
-            Text(
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset('assets/logo.png', width: 30, height: 30),
+            ),
+            const SizedBox(width: 8),
+            const Text(
               'youtify',
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 21),
             ),
@@ -1611,11 +1614,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                           CircleAvatar(
                             radius: 13,
                             backgroundColor: Color(0xff444444),
-                            child: Icon(
-                              Icons.graphic_eq,
-                              size: 15,
-                              color: green,
-                            ),
+                            backgroundImage: AssetImage('assets/logo.png'),
                           ),
                           SizedBox(width: 8),
                           Text(

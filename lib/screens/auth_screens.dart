@@ -18,7 +18,10 @@ class AccountAccessScreen extends StatelessWidget {
         child: Column(
           children: [
             const Spacer(),
-            const Icon(Icons.graphic_eq, size: 64, color: spotifyGreen),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Image.asset('assets/logo.png', width: 72, height: 72),
+            ),
             const SizedBox(height: 24),
             const Text(
               'Millions of songs.\nFree on Youtify.',
