@@ -28,6 +28,7 @@ class PlayerService extends ChangeNotifier {
   bool _usingNativeAudio = false;
   bool _needsRestoreLoad = false;
   Duration? _pendingResumePosition;
+  Duration _lastKnownPosition = Duration.zero;
   DateTime _lastPersistedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   Video? _currentVideo;
@@ -48,6 +49,9 @@ class PlayerService extends ChangeNotifier {
   DateTime _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastProgressAt = DateTime.now();
   int _stallRecoveryStage = 0;
+  int _playbackGeneration = 0;
+  int _lastEndedGeneration = -1;
+  bool _isPollingWeb = false;
   Duration? _seekingTo;
 
   Video? get currentVideo => _currentVideo;
@@ -181,6 +185,31 @@ class PlayerService extends ChangeNotifier {
       _isPlaying = false;
       _desiredPlaying = false;
       _isBuffering = false;
+
+      if (!_usingNativeAudio &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final activeState = await _bgChannel.invokeMapMethod<String, dynamic>(
+            'getActiveState',
+          );
+          final active = activeState?['active'] == true;
+          final activeUrl = activeState?['url'] as String? ?? '';
+          if (active && activeUrl.contains(restored.id)) {
+            final wasPlaying = activeState?['isPlaying'] == true;
+            _needsRestoreLoad = false;
+            _isPlaying = wasPlaying;
+            _desiredPlaying = wasPlaying;
+            _lastKnownPosition = _position;
+            _lastProgressAt = DateTime.now();
+            _ensureWebTimer();
+            notifyListeners();
+            unawaited(_pollWebVideo());
+            return;
+          }
+        } catch (_) {}
+      }
+
       notifyListeners();
     } catch (_) {}
   }
@@ -229,13 +258,23 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> _pollWebVideo() async {
-    if (_currentVideo == null || _usingNativeAudio) return;
+    final video = _currentVideo;
+    if (video == null || _usingNativeAudio || _isPollingWeb) return;
+    _isPollingWeb = true;
+    final gen = _playbackGeneration;
     try {
+      final expectedIdJson = jsonEncode(video.id);
       final raw = await _evalWebJs('''
         (function() {
+          var expectedId = $expectedIdJson;
+          var href = (window.location && window.location.href) ? window.location.href : '';
+          if (href.indexOf(expectedId) === -1) return "";
           var p = document.getElementById('movie_player');
           var v = document.querySelector('video');
           if (!p && !v) return "";
+          var vData = (p && typeof p.getVideoData === 'function') ? p.getVideoData() : null;
+          var vid = (vData && vData.video_id) ? vData.video_id : '';
+          if (vid && vid !== expectedId) return "";
           var state = (p && typeof p.getPlayerState === 'function') ? p.getPlayerState() : (v && v.ended ? 0 : (v && v.paused ? 2 : 1));
           var t = (p && typeof p.getCurrentTime === 'function') ? p.getCurrentTime() : (v ? v.currentTime : 0);
           var d = (p && typeof p.getDuration === 'function') ? p.getDuration() : (v ? v.duration : 0);
@@ -250,6 +289,9 @@ class PlayerService extends ChangeNotifier {
           });
         })();
       ''');
+      if (gen != _playbackGeneration || _currentVideo?.id != video.id) {
+        return;
+      }
       if (raw == null || raw.isEmpty || raw == 'null' || raw == '""') {
         await _checkStallRecovery(t: _position.inMilliseconds / 1000.0);
         return;
@@ -278,9 +320,13 @@ class PlayerService extends ChangeNotifier {
           changed = true;
         }
         final resumeAt = _pendingResumePosition;
-        if (resumeAt != null && resumeAt > Duration.zero) {
+        if (resumeAt != null &&
+            resumeAt > Duration.zero &&
+            (ytState == 1 || ytState == 2)) {
           _pendingResumePosition = null;
-          await seekTo(resumeAt);
+          if ((t * 1000).round() < resumeAt.inMilliseconds - 3000) {
+            await seekTo(resumeAt);
+          }
         }
       }
 
@@ -292,18 +338,29 @@ class PlayerService extends ChangeNotifier {
         _lastProgressAt = DateTime.now();
         _stallRecoveryStage = 0;
       }
+      if (isTimeAdvancing &&
+          nextPos > Duration.zero &&
+          _pendingResumePosition == null) {
+        _lastKnownPosition = nextPos;
+      }
+      final suppressZeroReset =
+          nextPos == Duration.zero &&
+          _position > Duration.zero &&
+          (_pendingResumePosition != null || ytState != 1);
       final targetSeek = _seekingTo;
       if (targetSeek != null) {
         final reachedTarget =
             (nextPos - targetSeek).abs() <= const Duration(seconds: 2);
         if (reachedTarget || DateTime.now().isAfter(_seekLockUntil)) {
           _seekingTo = null;
-          _position = _duration > Duration.zero && nextPos > _duration
-              ? _duration
-              : nextPos;
-          changed = true;
+          if (!suppressZeroReset) {
+            _position = _duration > Duration.zero && nextPos > _duration
+                ? _duration
+                : nextPos;
+            changed = true;
+          }
         }
-      } else if (DateTime.now().isAfter(_seekLockUntil)) {
+      } else if (DateTime.now().isAfter(_seekLockUntil) && !suppressZeroReset) {
         if ((nextPos - _position).abs() >= const Duration(milliseconds: 200)) {
           _position = _duration > Duration.zero && nextPos > _duration
               ? _duration
@@ -339,34 +396,53 @@ class PlayerService extends ChangeNotifier {
         _syncNotification();
       }
 
-      if (ended) {
+      final validEnd =
+          ended &&
+          d > 0 &&
+          (t >= d - 2.0 || _lastKnownPosition > Duration.zero);
+      if (validEnd) {
+        if (_lastEndedGeneration == gen) return;
+        _lastEndedGeneration = gen;
         if (_isRepeat && _currentVideo != null) {
           await seekTo(Duration.zero);
           await _evalWebJs(
             "var p=document.getElementById('movie_player');if(p&&p.playVideo)p.playVideo();else{var v=document.querySelector('video');if(v)v.play();}",
           );
+          _lastEndedGeneration = -1;
         } else if (canNext) {
           next();
         } else {
+          _isPlaying = false;
+          _desiredPlaying = false;
+          notifyListeners();
           await _bgChannel.invokeMethod<void>('stop');
         }
       } else {
         await _checkStallRecovery(t: t);
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _isPollingWeb = false;
+    }
   }
 
   Future<void> _checkStallRecovery({required double t}) async {
     if (!_desiredPlaying || _currentVideo == null || _usingNativeAudio) return;
-    if (_duration == Duration.zero) {
-      // Wait for initial page load to finish without interrupting it with reloads.
-      return;
-    }
     final stalledFor = DateTime.now().difference(_lastProgressAt);
     if (stalledFor >= const Duration(seconds: 25) && _stallRecoveryStage <= 2) {
       _stallRecoveryStage = 3;
       _lastProgressAt = DateTime.now();
-      await _playDesktopWebYoutube(_currentVideo!, resumeFrom: _position);
+      final resumePos = _lastKnownPosition > Duration.zero
+          ? _lastKnownPosition
+          : _position;
+      await _playDesktopWebYoutube(
+        _currentVideo!,
+        resumeFrom: resumePos > Duration.zero ? resumePos : null,
+      );
+      return;
+    }
+    if (_duration == Duration.zero) {
+      // Wait for initial page load to finish without interrupting it with reloads.
       return;
     }
     if (stalledFor >= const Duration(seconds: 8) && _stallRecoveryStage < 2) {
@@ -479,6 +555,10 @@ class PlayerService extends ChangeNotifier {
       await _bgChannel.invokeMethod<void>('stop');
     } catch (_) {}
 
+    _playbackGeneration++;
+    _lastEndedGeneration = -1;
+    _seekingTo = null;
+    _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _currentVideo = video;
     _position = Duration.zero;
     _duration = Duration.zero;
@@ -525,10 +605,17 @@ class PlayerService extends ChangeNotifier {
     _usingNativeAudio = false;
     _audioPlayer?.pause();
 
+    _playbackGeneration++;
+    _lastEndedGeneration = -1;
+    _seekingTo = null;
+    _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _currentVideo = video;
     _position = resumeFrom ?? Duration.zero;
+    _lastKnownPosition = resumeFrom ?? Duration.zero;
     _duration = resumeFrom != null ? _duration : Duration.zero;
-    _pendingResumePosition = resumeFrom;
+    _pendingResumePosition = (resumeFrom != null && resumeFrom > Duration.zero)
+        ? resumeFrom
+        : null;
     _errorCode = null;
     _desiredPlaying = true;
     _isPlaying = true;
@@ -542,9 +629,13 @@ class PlayerService extends ChangeNotifier {
     _persistState(force: true);
 
     _ensureWebTimer();
+    final resumeSec = resumeFrom != null ? resumeFrom.inSeconds : 0;
+    final url = resumeSec > 0
+        ? 'https://www.youtube.com/watch?v=${video.id}&t=${resumeSec}s'
+        : 'https://www.youtube.com/watch?v=${video.id}';
     try {
       await _bgChannel.invokeMethod<void>('loadUrl', {
-        'url': 'https://www.youtube.com/watch?v=${video.id}',
+        'url': url,
         'title': video.title,
         'artist': video.artist,
         'artwork': video.resolvedArtworkUrl,
@@ -634,6 +725,7 @@ class PlayerService extends ChangeNotifier {
     _playPauseLockUntil = DateTime.now().add(const Duration(seconds: 3));
     _seekingTo = clamped;
     _position = clamped;
+    _lastKnownPosition = clamped;
     _isBuffering = true;
     notifyListeners();
     _syncNotification();

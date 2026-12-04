@@ -2218,73 +2218,99 @@ class _CoverCard extends StatelessWidget {
   final String? imageUrl;
   final bool showLike;
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(7),
-    child: Padding(
-      padding: const EdgeInsets.all(8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
-                  child: _Thumbnail(video: video, imageUrl: imageUrl),
-                ),
-                if (showLike)
-                  Positioned(
-                    top: 4,
-                    right: 4,
-                    child: Container(
-                      decoration: const BoxDecoration(
-                        color: Color(0x99000000),
-                        shape: BoxShape.circle,
-                      ),
-                      child: _LikeButton(video: video, size: 18),
-                    ),
-                  ),
-                Align(
-                  alignment: Alignment.bottomRight,
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: const BoxDecoration(
-                        color: green,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow,
-                        color: black,
-                        size: 28,
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: PlayerService.instance,
+    builder: (context, _) {
+      final player = PlayerService.instance;
+      final isCurrent = player.currentVideo?.id == video.id;
+      final isPlaying = isCurrent && player.isPlaying;
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(7),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Container(
+                      decoration: isCurrent
+                          ? BoxDecoration(
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: green, width: 2),
+                            )
+                          : null,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(5),
+                        child: _Thumbnail(video: video, imageUrl: imageUrl),
                       ),
                     ),
-                  ),
+                    if (showLike)
+                      Positioned(
+                        top: 4,
+                        right: 4,
+                        child: Container(
+                          decoration: const BoxDecoration(
+                            color: Color(0x99000000),
+                            shape: BoxShape.circle,
+                          ),
+                          child: _LikeButton(video: video, size: 18),
+                        ),
+                      ),
+                    Align(
+                      alignment: Alignment.bottomRight,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: const BoxDecoration(
+                            color: green,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            isCurrent
+                                ? (isPlaying ? Icons.graphic_eq : Icons.pause)
+                                : Icons.play_arrow,
+                            color: black,
+                            size: isCurrent ? 22 : 28,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                video.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                  color: isCurrent ? green : null,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                subtitle ?? video.artist,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10,
+                  height: 1.35,
+                  color: muted,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            video.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle ?? video.artist,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 10, height: 1.35, color: muted),
-          ),
-        ],
-      ),
-    ),
+        ),
+      );
+    },
   );
 }
 
@@ -2294,36 +2320,53 @@ class _QuickTile extends StatelessWidget {
   final VoidCallback onTap;
   final String? imageUrl;
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(5),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(5),
-      child: Container(
-        color: const Color(0xff2a2a2a),
-        child: Row(
-          children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: _Thumbnail(video: video, imageUrl: imageUrl),
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                video.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 11,
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: PlayerService.instance,
+    builder: (context, _) {
+      final player = PlayerService.instance;
+      final isCurrent = player.currentVideo?.id == video.id;
+      final isPlaying = isCurrent && player.isPlaying;
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(5),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(5),
+          child: Container(
+            color: const Color(0xff2a2a2a),
+            child: Row(
+              children: [
+                AspectRatio(
+                  aspectRatio: 1,
+                  child: _Thumbnail(video: video, imageUrl: imageUrl),
                 ),
-              ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    video.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11,
+                      color: isCurrent ? green : null,
+                    ),
+                  ),
+                ),
+                if (isCurrent) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    isPlaying ? Icons.graphic_eq : Icons.pause,
+                    color: green,
+                    size: 16,
+                  ),
+                ],
+                const SizedBox(width: 8),
+              ],
             ),
-            const SizedBox(width: 8),
-          ],
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -2526,40 +2569,58 @@ class _TrackRow extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onMore;
   @override
-  Widget build(BuildContext context) => ListTile(
-    onTap: onTap,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
-    leading: SizedBox(
-      width: 29,
-      child: Center(
-        child: Text(
-          '${index + 1}',
-          style: const TextStyle(color: muted, fontSize: 13),
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: PlayerService.instance,
+    builder: (context, _) {
+      final player = PlayerService.instance;
+      final isCurrent = player.currentVideo?.id == video.id;
+      final isPlaying = isCurrent && player.isPlaying;
+      return ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
+        leading: SizedBox(
+          width: 29,
+          child: Center(
+            child: isCurrent
+                ? Icon(
+                    isPlaying ? Icons.graphic_eq : Icons.pause,
+                    color: green,
+                    size: 20,
+                  )
+                : Text(
+                    '${index + 1}',
+                    style: const TextStyle(color: muted, fontSize: 13),
+                  ),
+          ),
         ),
-      ),
-    ),
-    title: Text(
-      video.title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-    ),
-    subtitle: Text(
-      video.artist,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(color: muted, fontSize: 11),
-    ),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _LikeButton(video: video, size: 20),
-        IconButton(
-          onPressed: onMore,
-          icon: const Icon(Icons.more_vert, size: 20, color: muted),
+        title: Text(
+          video.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
+            color: isCurrent ? green : null,
+          ),
         ),
-      ],
-    ),
+        subtitle: Text(
+          video.artist,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: muted, fontSize: 11),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _LikeButton(video: video, size: 20),
+            IconButton(
+              onPressed: onMore,
+              icon: const Icon(Icons.more_vert, size: 20, color: muted),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
 

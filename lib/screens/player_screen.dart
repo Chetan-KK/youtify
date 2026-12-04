@@ -477,6 +477,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: spotifyMuted, fontSize: 11),
                     ),
+                    trailing: isCurrent
+                        ? Icon(
+                            player.isPlaying ? Icons.graphic_eq : Icons.pause,
+                            color: spotifyGreen,
+                            size: 18,
+                          )
+                        : null,
                     onTap: () {
                       Navigator.pop(context);
                       player.playTrack(

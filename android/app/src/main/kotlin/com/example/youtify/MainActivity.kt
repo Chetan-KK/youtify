@@ -68,6 +68,11 @@ class MainActivity : AudioServiceActivity() {
                         result.success(value)
                     }
                 }
+                "getActiveState" -> {
+                    MediaKeepAliveService.getActiveState { state ->
+                        result.success(state)
+                    }
+                }
                 "getDebugSnapshot" -> {
                     MediaKeepAliveService.getDebugSnapshot { snapshot ->
                         result.success(snapshot)

@@ -76,6 +76,25 @@ class MediaKeepAliveService : Service() {
             }
         }
 
+        fun getActiveState(callback: (Map<String, Any?>) -> Unit) {
+            mainHandler.post {
+                val svc = instance
+                val wv = svc?.webView
+                val url = wv?.url
+                if (svc == null || wv == null || url.isNullOrBlank()) {
+                    callback(mapOf("active" to false))
+                    return@post
+                }
+                callback(
+                    mapOf(
+                        "active" to true,
+                        "url" to url,
+                        "isPlaying" to svc.currentIsPlaying,
+                    ),
+                )
+            }
+        }
+
         fun getDebugSnapshot(callback: (Map<String, Any?>) -> Unit) {
             mainHandler.post {
                 val wv = instance?.webView
