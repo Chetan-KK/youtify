@@ -12,6 +12,7 @@ import 'services/auth_service.dart';
 import 'services/favorites_service.dart';
 import 'services/liked_playlists_service.dart';
 import 'services/player_service.dart';
+import 'widgets/progressive_artwork.dart';
 import 'widgets/spotify_ui.dart';
 
 const green = Color(0xff1ed760);
@@ -2453,23 +2454,11 @@ class _Thumbnail extends StatelessWidget {
   final double? size;
   final String? imageUrl;
   @override
-  Widget build(BuildContext context) {
-    final resolvedUrl = (imageUrl ?? video.resolvedArtworkUrl).replaceAll(
-      '/hqdefault.jpg',
-      '/mqdefault.jpg',
-    );
-    return Image.network(
-      resolvedUrl,
-      width: size,
-      height: size,
-      fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) => Container(
-        color: const Color(0xff333333),
-        alignment: Alignment.center,
-        child: const Icon(Icons.music_note, color: muted, size: 36),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ProgressiveArtwork(
+    url: imageUrl ?? video.resolvedArtworkUrl,
+    width: size,
+    height: size,
+  );
 }
 
 class _LikedSongsCard extends StatelessWidget {

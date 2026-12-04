@@ -22,6 +22,10 @@ class Video {
   String get resolvedArtworkUrl =>
       artworkUrl ?? 'https://i.ytimg.com/vi/$id/mqdefault.jpg';
 
+  String get resolvedLowArtworkUrl => resolveLowArtworkUrl(resolvedArtworkUrl);
+
+  String get resolvedHdArtworkUrl => resolveHdArtworkUrl(resolvedArtworkUrl);
+
   factory Video.fromJson(Map<String, dynamic> json) => Video(
     id: json['id'] as String? ?? '',
     title: json['title'] as String? ?? '',
@@ -73,4 +77,33 @@ class MusicAlbum {
     'coverVideoId': coverVideoId,
     if (coverUrl != null) 'coverUrl': coverUrl,
   };
+}
+
+String resolveLowArtworkUrl(String url) {
+  if (url.contains('i.ytimg.com/vi/')) {
+    return url
+        .replaceAll('/maxresdefault.jpg', '/mqdefault.jpg')
+        .replaceAll('/sddefault.jpg', '/mqdefault.jpg')
+        .replaceAll('/hqdefault.jpg', '/mqdefault.jpg')
+        .replaceAll('/default.jpg', '/mqdefault.jpg');
+  }
+  return url;
+}
+
+String resolveHdArtworkUrl(String url) {
+  if (url.contains('i.ytimg.com/vi/')) {
+    return url
+        .replaceAll('/mqdefault.jpg', '/maxresdefault.jpg')
+        .replaceAll('/hqdefault.jpg', '/maxresdefault.jpg')
+        .replaceAll('/sddefault.jpg', '/maxresdefault.jpg')
+        .replaceAll('/default.jpg', '/maxresdefault.jpg');
+  }
+  if (url.contains('googleusercontent.com') || url.contains('ggpht.com')) {
+    final upgradedSize = url.replaceAllMapped(
+      RegExp(r'=w\d+-h\d+'),
+      (_) => '=w720-h720',
+    );
+    return upgradedSize.replaceAllMapped(RegExp(r'=s\d+'), (_) => '=s720');
+  }
+  return url;
 }

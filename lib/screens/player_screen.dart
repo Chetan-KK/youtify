@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/media_models.dart';
 import '../services/favorites_service.dart';
 import '../services/player_service.dart';
+import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 
 class PlayerScreen extends StatefulWidget {
@@ -144,18 +145,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(10),
-                          child: Image.network(
-                            video.resolvedArtworkUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Container(
-                              color: spotifySurface,
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.music_note,
-                                size: 72,
-                                color: spotifyMuted,
-                              ),
-                            ),
+                          child: ProgressiveArtwork(
+                            url: video.resolvedArtworkUrl,
+                            fallbackIconSize: 72,
+                            fallbackColor: spotifySurface,
                           ),
                         ),
                       ),
@@ -457,11 +450,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     return ListTile(
                       leading: ClipRRect(
                         borderRadius: BorderRadius.circular(4),
-                        child: Image.network(
-                          item.resolvedArtworkUrl,
+                        child: ProgressiveArtwork(
+                          url: item.resolvedArtworkUrl,
                           width: 44,
                           height: 44,
-                          fit: BoxFit.cover,
+                          fallbackIconSize: 20,
                         ),
                       ),
                       title: Text(
