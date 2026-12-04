@@ -78,8 +78,19 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
       height: widget.height,
       fit: widget.fit,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded || frame != null) return child;
-        return _ArtworkSkeleton(width: widget.width, height: widget.height);
+        if (wasSynchronouslyLoaded) return child;
+        return Stack(
+          fit: StackFit.passthrough,
+          children: [
+            _ArtworkSkeleton(width: widget.width, height: widget.height),
+            AnimatedOpacity(
+              opacity: frame != null ? 1 : 0,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              child: child,
+            ),
+          ],
+        );
       },
       errorBuilder: (_, _, _) => Container(
         width: widget.width,
