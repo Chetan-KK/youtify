@@ -382,19 +382,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         ),
                       ),
                       IconButton(
-                        onPressed: () => launchUrl(
-                          Uri.https('www.youtube.com', '/watch', {
-                            'v': video.id,
-                          }),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                        icon: const Icon(
-                          Icons.ios_share,
-                          color: spotifyMuted,
-                          size: 20,
-                        ),
-                      ),
-                      IconButton(
                         onPressed: player.hasQueue
                             ? () => _showQueue(context, player)
                             : null,

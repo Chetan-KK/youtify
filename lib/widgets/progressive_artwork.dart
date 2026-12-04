@@ -77,6 +77,10 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
       width: widget.width,
       height: widget.height,
       fit: widget.fit,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) return child;
+        return _ArtworkSkeleton(width: widget.width, height: widget.height);
+      },
       errorBuilder: (_, _, _) => Container(
         width: widget.width,
         height: widget.height,
@@ -125,4 +129,41 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
       ],
     );
   }
+}
+
+class _ArtworkSkeleton extends StatefulWidget {
+  const _ArtworkSkeleton({this.width, this.height});
+  final double? width;
+  final double? height;
+
+  @override
+  State<_ArtworkSkeleton> createState() => _ArtworkSkeletonState();
+}
+
+class _ArtworkSkeletonState extends State<_ArtworkSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller,
+    builder: (context, _) => Container(
+      width: widget.width,
+      height: widget.height,
+      color: Color.lerp(
+        const Color(0xff222222),
+        const Color(0xff343434),
+        _controller.value,
+      ),
+    ),
+  );
 }

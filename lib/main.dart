@@ -761,39 +761,34 @@ class HomeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomScrollView(
     slivers: [
-      SliverToBoxAdapter(
-        child: _HomeHeader(onSettings: onSettings, onProfile: onProfile),
-      ),
-      const SliverToBoxAdapter(child: _FilterRow()),
-      SliverToBoxAdapter(
-        child: _SectionHeading(
-          title: 'Jump back in',
-          onSeeAll: onSeeAllLibrary,
-        ),
-      ),
+      SliverToBoxAdapter(child: _HomeTopBar(onProfile: onProfile)),
       AnimatedBuilder(
         animation: LikedPlaylistsService.instance,
         builder: (context, _) {
           final likedPlaylists = LikedPlaylistsService.instance.items;
           final quickAlbums =
               (likedPlaylists.isNotEmpty ? likedPlaylists : albums)
-                  .take(5)
+                  .take(7)
                   .toList();
+          final showQuickSkeleton = loadingCatalog && quickAlbums.isEmpty;
           return SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             sliver: SliverGrid.builder(
-              itemCount: 1 + quickAlbums.length,
+              itemCount: showQuickSkeleton ? 8 : 1 + quickAlbums.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: MediaQuery.sizeOf(context).width > 650 ? 3 : 2,
                 crossAxisSpacing: 8,
                 mainAxisSpacing: 8,
-                childAspectRatio: 2.7,
+                childAspectRatio: 3.1,
               ),
               itemBuilder: (context, i) {
                 if (i == 0) {
                   return _LikedQuickTile(
                     onTap: () => onCollection('Liked Songs'),
                   );
+                }
+                if (showQuickSkeleton) {
+                  return const _QuickTileSkeleton();
                 }
                 final album = quickAlbums[i - 1];
                 return _QuickTile(
@@ -817,18 +812,8 @@ class HomeTab extends StatelessWidget {
         ),
       ),
       SliverToBoxAdapter(
-        child: loadingCatalog
-            ? SizedBox(
-                height: 229,
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: 4,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (_, _) =>
-                      const SizedBox(width: 150, child: _CardSkeleton()),
-                ),
-              )
+        child: loadingCatalog && albums.isEmpty
+            ? const _ShelfSkeleton()
             : _AlbumShelf(albums: albums, onTap: onAlbum),
       ),
       SliverToBoxAdapter(
@@ -838,7 +823,9 @@ class HomeTab extends StatelessWidget {
         ),
       ),
       SliverToBoxAdapter(
-        child: _AlbumShelf(albums: albums, onTap: onAlbum),
+        child: loadingCatalog && albums.isEmpty
+            ? const _ShelfSkeleton()
+            : _AlbumShelf(albums: albums, onTap: onAlbum),
       ),
       SliverToBoxAdapter(
         child: _SectionHeading(
@@ -847,11 +834,13 @@ class HomeTab extends StatelessWidget {
         ),
       ),
       SliverToBoxAdapter(
-        child: _VideoShelf(
-          videos: videos.reversed.toList(),
-          onPlay: onPlay,
-          subtitle: 'Youtify Audio',
-        ),
+        child: loadingCatalog && videos.isEmpty
+            ? const _ShelfSkeleton()
+            : _VideoShelf(
+                videos: videos.reversed.toList(),
+                onPlay: onPlay,
+                subtitle: 'Youtify Audio',
+              ),
       ),
       SliverToBoxAdapter(
         child: _SectionHeading(
@@ -862,7 +851,7 @@ class HomeTab extends StatelessWidget {
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         sliver: SliverGrid.builder(
-          itemCount: videos.length,
+          itemCount: loadingCatalog && videos.isEmpty ? 6 : videos.length,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: MediaQuery.sizeOf(context).width > 850
                 ? 4
@@ -871,41 +860,35 @@ class HomeTab extends StatelessWidget {
                 : 2,
             crossAxisSpacing: 12,
             mainAxisSpacing: 16,
-            childAspectRatio: .76,
+            childAspectRatio: .72,
           ),
-          itemBuilder: (context, i) =>
-              _CoverCard(video: videos[i], onTap: () => onPlay(videos[i])),
+          itemBuilder: (context, i) => loadingCatalog && videos.isEmpty
+              ? const _CardSkeleton()
+              : _CoverCard(video: videos[i], onTap: () => onPlay(videos[i])),
         ),
       ),
     ],
   );
 }
 
-class _HomeHeader extends StatelessWidget {
-  const _HomeHeader({required this.onSettings, required this.onProfile});
-  final VoidCallback onSettings;
+class _HomeTopBar extends StatefulWidget {
+  const _HomeTopBar({required this.onProfile});
   final VoidCallback onProfile;
   @override
+  State<_HomeTopBar> createState() => _HomeTopBarState();
+}
+
+class _HomeTopBarState extends State<_HomeTopBar> {
+  String selected = 'All';
+
+  @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 18, 16, 12),
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
     child: Row(
       children: [
-        const Expanded(
-          child: Text(
-            'Good evening',
-            style: TextStyle(
-              fontSize: 25,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -.5,
-            ),
-          ),
-        ),
-        IconButton(
-          onPressed: onSettings,
-          icon: const Icon(Icons.settings_outlined, color: muted),
-        ),
         InkWell(
-          onTap: onProfile,
+          onTap: widget.onProfile,
+          borderRadius: BorderRadius.circular(20),
           child: AnimatedBuilder(
             animation: AuthService.instance,
             builder: (context, _) {
@@ -927,37 +910,28 @@ class _HomeHeader extends StatelessWidget {
             },
           ),
         ),
-      ],
-    ),
-  );
-}
-
-class _FilterRow extends StatefulWidget {
-  const _FilterRow();
-  @override
-  State<_FilterRow> createState() => _FilterRowState();
-}
-
-class _FilterRowState extends State<_FilterRow> {
-  String selected = 'All';
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 42,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      children: ['All', 'Music', 'Videos']
-          .map(
-            (label) => Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: _FilterChip(
-                label: label,
-                selected: selected == label,
-                onTap: () => setState(() => selected = label),
-              ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SizedBox(
+            height: 34,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: ['All', 'Music', 'Videos']
+                  .map(
+                    (label) => Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _FilterChip(
+                        label: label,
+                        selected: selected == label,
+                        onTap: () => setState(() => selected = label),
+                      ),
+                    ),
+                  )
+                  .toList(),
             ),
-          )
-          .toList(),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -971,19 +945,21 @@ class _FilterChip extends StatelessWidget {
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
     borderRadius: BorderRadius.circular(20),
-    child: Chip(
-      label: Text(
+    child: Container(
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 15),
+      decoration: BoxDecoration(
+        color: selected ? green : const Color(0xff282828),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
         label,
         style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
           color: selected ? black : Colors.white,
         ),
       ),
-      backgroundColor: selected ? Colors.white : surface,
-      side: BorderSide.none,
-      visualDensity: VisualDensity.compact,
-      padding: const EdgeInsets.symmetric(horizontal: 5),
     ),
   );
 }
@@ -1985,11 +1961,11 @@ class _MiniPlayer extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
         child: InkWell(
           onTap: () => Navigator.of(context).push(PlayerScreen.route()),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(8),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(8),
             child: Container(
-              color: const Color(0xff2a3236),
+              color: const Color(0xff282828),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2034,7 +2010,25 @@ class _MiniPlayer extends StatelessWidget {
                               ],
                             ),
                           ),
-                          _LikeButton(video: video, size: 20),
+                          AnimatedBuilder(
+                            animation: FavoritesService.instance,
+                            builder: (context, _) {
+                              final isLiked = FavoritesService.instance
+                                  .isFavorite(video.id);
+                              return IconButton(
+                                onPressed: () =>
+                                    FavoritesService.instance.toggle(video),
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  isLiked
+                                      ? Icons.check_circle
+                                      : Icons.add_circle_outline,
+                                  color: isLiked ? green : Colors.white70,
+                                  size: 24,
+                                ),
+                              );
+                            },
+                          ),
                           IconButton(
                             onPressed: player.togglePlayPause,
                             icon: Icon(
@@ -2082,30 +2076,42 @@ class _AppBottomBar extends StatelessWidget {
     children: [
       const _MiniPlayer(),
       if (showNav)
-        NavigationBar(
-          height: 67,
-          backgroundColor: Colors.black,
-          indicatorColor: Colors.transparent,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          selectedIndex: selectedTab,
-          onDestinationSelected: onSelectTab,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_filled, color: green),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.search),
-              selectedIcon: Icon(Icons.search, color: green),
-              label: 'Search',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.library_music_outlined),
-              selectedIcon: Icon(Icons.library_music, color: green),
-              label: 'Your Library',
-            ),
-          ],
+        NavigationBarTheme(
+          data: NavigationBarThemeData(
+            labelTextStyle: WidgetStateProperty.resolveWith((states) {
+              final isSelected = states.contains(WidgetState.selected);
+              return TextStyle(
+                fontSize: 11,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                color: isSelected ? Colors.white : muted,
+              );
+            }),
+          ),
+          child: NavigationBar(
+            height: 64,
+            backgroundColor: Colors.black.withValues(alpha: 0.94),
+            indicatorColor: Colors.transparent,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            selectedIndex: selectedTab,
+            onDestinationSelected: onSelectTab,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined, color: muted),
+                selectedIcon: Icon(Icons.home_filled, color: Colors.white),
+                label: 'Home',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.search, color: muted),
+                selectedIcon: Icon(Icons.search, color: Colors.white),
+                label: 'Search',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.library_music_outlined, color: muted),
+                selectedIcon: Icon(Icons.library_music, color: Colors.white),
+                label: 'Your Library',
+              ),
+            ],
+          ),
         ),
     ],
   );
@@ -2232,23 +2238,24 @@ class _CoverCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(7),
         child: Padding(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
+              AspectRatio(
+                aspectRatio: 1,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     Container(
                       decoration: isCurrent
                           ? BoxDecoration(
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(7),
                               border: Border.all(color: green, width: 2),
                             )
                           : null,
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(5),
+                        borderRadius: BorderRadius.circular(6),
                         child: _Thumbnail(video: video, imageUrl: imageUrl),
                       ),
                     ),
@@ -2264,51 +2271,44 @@ class _CoverCard extends StatelessWidget {
                           child: _LikeButton(video: video, size: 18),
                         ),
                       ),
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
+                    if (isCurrent)
+                      Positioned(
+                        bottom: 6,
+                        right: 6,
                         child: Container(
-                          width: 38,
-                          height: 38,
+                          width: 30,
+                          height: 30,
                           decoration: const BoxDecoration(
                             color: green,
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            isCurrent
-                                ? (isPlaying ? Icons.graphic_eq : Icons.pause)
-                                : Icons.play_arrow,
+                            isPlaying ? Icons.graphic_eq : Icons.pause,
                             color: black,
-                            size: isCurrent ? 22 : 28,
+                            size: 18,
                           ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Text(
                 video.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
-                  fontSize: 12,
-                  color: isCurrent ? green : null,
+                  fontSize: 12.5,
+                  color: isCurrent ? green : Colors.white,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
                 subtitle ?? video.artist,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 10,
-                  height: 1.35,
-                  color: muted,
-                ),
+                style: const TextStyle(fontSize: 11, height: 1.3, color: muted),
               ),
             ],
           ),
@@ -2392,7 +2392,7 @@ class _LikedQuickTile extends StatelessWidget {
               child: Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Color(0xff5038a5), Color(0xff263b88)],
+                    colors: [Color(0xff450af5), Color(0xffc4efd9)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -2753,16 +2753,62 @@ class _CardSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.all(8),
+    padding: EdgeInsets.all(6),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(child: _SkeletonBox(height: double.infinity, radius: 5)),
-        SizedBox(height: 10),
+        AspectRatio(
+          aspectRatio: 1,
+          child: _SkeletonBox(height: double.infinity, radius: 6),
+        ),
+        SizedBox(height: 8),
         _SkeletonBox(width: 110, height: 12),
         SizedBox(height: 6),
         _SkeletonBox(width: 75, height: 10),
       ],
+    ),
+  );
+}
+
+class _QuickTileSkeleton extends StatelessWidget {
+  const _QuickTileSkeleton();
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(5),
+    child: Container(
+      color: const Color(0xff282828),
+      child: const Row(
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: _SkeletonBox(height: double.infinity, radius: 0),
+          ),
+          SizedBox(width: 9),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(right: 12),
+              child: _SkeletonBox(height: 11),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ShelfSkeleton extends StatelessWidget {
+  const _ShelfSkeleton();
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 229,
+    child: ListView.separated(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+      scrollDirection: Axis.horizontal,
+      itemCount: 4,
+      separatorBuilder: (_, _) => const SizedBox(width: 10),
+      itemBuilder: (_, _) => const SizedBox(width: 150, child: _CardSkeleton()),
     ),
   );
 }
