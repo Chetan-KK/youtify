@@ -78,19 +78,8 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
       height: widget.height,
       fit: widget.fit,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded) return child;
-        return Stack(
-          fit: StackFit.passthrough,
-          children: [
-            const Positioned.fill(child: _ArtworkSkeleton()),
-            AnimatedOpacity(
-              opacity: frame != null ? 1 : 0,
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOut,
-              child: child,
-            ),
-          ],
-        );
+        if (wasSynchronouslyLoaded || frame != null) return child;
+        return _ArtworkSkeleton(width: widget.width, height: widget.height);
       },
       errorBuilder: (_, _, _) => Container(
         width: widget.width,
@@ -105,53 +94,47 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
       ),
     );
 
-    final content = hdUrl == null
-        ? lowImage
-        : Stack(
-            fit: StackFit.passthrough,
-            children: [
-              lowImage,
-              Positioned.fill(
-                child: Image.network(
-                  hdUrl,
-                  key: ValueKey(hdUrl),
-                  width: widget.width,
-                  height: widget.height,
-                  fit: widget.fit,
-                  frameBuilder:
-                      (context, child, frame, wasSynchronouslyLoaded) {
-                        if (wasSynchronouslyLoaded) return child;
-                        return AnimatedOpacity(
-                          opacity: frame != null ? 1 : 0,
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOut,
-                          child: child,
-                        );
-                      },
-                  errorBuilder: (_, _, _) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && _hdIndex < _hdCandidates.length) {
-                        setState(() => _hdIndex++);
-                      }
-                    });
-                    return const SizedBox.shrink();
-                  },
-                ),
-              ),
-            ],
-          );
+    if (hdUrl == null) return lowImage;
 
-    return Container(
-      width: widget.width,
-      height: widget.height,
-      color: const Color(0xff282828),
-      child: content,
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        lowImage,
+        Positioned.fill(
+          child: Image.network(
+            hdUrl,
+            key: ValueKey(hdUrl),
+            width: widget.width,
+            height: widget.height,
+            fit: widget.fit,
+            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+              if (wasSynchronouslyLoaded) return child;
+              return AnimatedOpacity(
+                opacity: frame != null ? 1 : 0,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOut,
+                child: child,
+              );
+            },
+            errorBuilder: (_, _, _) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _hdIndex < _hdCandidates.length) {
+                  setState(() => _hdIndex++);
+                }
+              });
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ],
     );
   }
 }
 
 class _ArtworkSkeleton extends StatefulWidget {
-  const _ArtworkSkeleton();
+  const _ArtworkSkeleton({this.width, this.height});
+  final double? width;
+  final double? height;
 
   @override
   State<_ArtworkSkeleton> createState() => _ArtworkSkeletonState();
@@ -174,9 +157,11 @@ class _ArtworkSkeletonState extends State<_ArtworkSkeleton>
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _controller,
     builder: (context, _) => Container(
+      width: widget.width,
+      height: widget.height,
       color: Color.lerp(
-        const Color(0xff242424),
-        const Color(0xff383838),
+        const Color(0xff222222),
+        const Color(0xff343434),
         _controller.value,
       ),
     ),

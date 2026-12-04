@@ -11,14 +11,14 @@ class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
 
   static Route<void> route() => PageRouteBuilder<void>(
-    opaque: false,
-    transitionDuration: const Duration(milliseconds: 340),
-    reverseTransitionDuration: const Duration(milliseconds: 300),
     pageBuilder: (_, _, _) => const PlayerScreen(),
-    transitionsBuilder: (_, animation, _, child) => FadeTransition(
-      opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-      child: child,
-    ),
+    transitionsBuilder: (_, animation, _, child) {
+      final offset = Tween<Offset>(
+        begin: const Offset(0, 1),
+        end: Offset.zero,
+      ).chain(CurveTween(curve: Curves.easeOutCubic));
+      return SlideTransition(position: animation.drive(offset), child: child);
+    },
   );
 
   @override
@@ -27,7 +27,6 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   double? _dragMs;
-  double _dismissDragOffset = 0;
 
   String _formatDuration(Duration d) {
     final totalSeconds = d.inSeconds.clamp(0, 359999);
@@ -62,391 +61,341 @@ class _PlayerScreenState extends State<PlayerScreen> {
           player.errorCode != null &&
           const [101, 150, 152].contains(player.errorCode);
 
-      final dragOpacity = (1.0 - (_dismissDragOffset / 320)).clamp(0.0, 1.0);
-
-      return GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onVerticalDragUpdate: (details) {
-          if (details.delta.dy > 0 || _dismissDragOffset > 0) {
-            setState(() {
-              _dismissDragOffset = (_dismissDragOffset + details.delta.dy)
-                  .clamp(0.0, 420.0);
-            });
-          }
-        },
-        onVerticalDragEnd: (details) {
-          final velocity = details.primaryVelocity ?? 0;
-          if (_dismissDragOffset > 110 || velocity > 650) {
-            Navigator.of(context).pop();
-          } else if (_dismissDragOffset > 0) {
-            setState(() => _dismissDragOffset = 0);
-          }
-        },
-        onVerticalDragCancel: () {
-          if (_dismissDragOffset > 0) {
-            setState(() => _dismissDragOffset = 0);
-          }
-        },
-        child: Transform.translate(
-          offset: Offset(0, _dismissDragOffset),
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            body: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    const Color(0xff2d4046).withValues(alpha: dragOpacity),
-                    const Color(0xff161b1d).withValues(alpha: dragOpacity),
-                    spotifyBlack.withValues(alpha: dragOpacity),
-                  ],
-                  stops: const [0.0, 0.45, 1.0],
-                ),
-              ),
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 6, 22, 18),
-                  child: Column(
+      return Scaffold(
+        body: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xff2d4046), Color(0xff161b1d), spotifyBlack],
+              stops: [0.0, 0.45, 1.0],
+            ),
+          ),
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 6, 22, 18),
+              child: Column(
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          IconButton(
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(
-                              Icons.keyboard_arrow_down,
-                              size: 32,
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                Text(
-                                  player.inPlaylist
-                                      ? 'PLAYING FROM PLAYLIST'
-                                      : 'PLAYING FROM YOUTIFY',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    letterSpacing: 1.2,
-                                    color: spotifyMuted,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  player.queueTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  player.usesWebView
-                                      ? 'Desktop WebView · Background audio'
-                                      : 'Background audio enabled',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: spotifyGreen,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => _showMore(context, video, isLiked),
-                            icon: const Icon(Icons.more_horiz),
-                          ),
-                        ],
+                      IconButton(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.keyboard_arrow_down, size: 32),
                       ),
-                      const Spacer(),
-                      PulseEffect(
-                        active: player.isLoading,
-                        minOpacity: 0.65,
-                        child: AspectRatio(
-                          aspectRatio: 1,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Colors.black54,
-                                  blurRadius: 28,
-                                  offset: Offset(0, 14),
-                                ),
-                              ],
-                            ),
-                            child: Hero(
-                              tag: 'player_artwork_${video.id}',
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: ProgressiveArtwork(
-                                  url: video.resolvedArtworkUrl,
-                                  fallbackIconSize: 72,
-                                  fallbackColor: spotifySurface,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (isUnavailable) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: spotifySurface,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.info_outline,
-                                size: 18,
-                                color: Colors.orangeAccent,
-                              ),
-                              const SizedBox(width: 8),
-                              const Expanded(
-                                child: Text(
-                                  'Owner disabled in-app playback for this video.',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: spotifyMuted,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: () => launchUrl(
-                                  Uri.https('www.youtube.com', '/watch', {
-                                    'v': video.id,
-                                  }),
-                                  mode: LaunchMode.externalApplication,
-                                ),
-                                child: const Text('YouTube'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  video.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: -.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  video.artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: spotifyMuted,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () =>
-                                FavoritesService.instance.toggle(video),
-                            icon: Icon(
-                              isLiked ? Icons.favorite : Icons.favorite_border,
-                              color: isLiked ? spotifyGreen : Colors.white,
-                              size: 28,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          if (player.isLoading)
-                            IgnorePointer(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(2),
-                                  child: const LinearProgressIndicator(
-                                    minHeight: 3,
-                                    backgroundColor: Colors.white24,
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      spotifyGreen,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              trackHeight: 3,
-                              thumbShape: const RoundSliderThumbShape(
-                                enabledThumbRadius: 6,
-                              ),
-                              overlayShape: const RoundSliderOverlayShape(
-                                overlayRadius: 14,
-                              ),
-                              activeTrackColor: Colors.white,
-                              inactiveTrackColor: Colors.white24,
-                              thumbColor: Colors.white,
-                            ),
-                            child: Slider(
-                              value: durationMs > 0 ? sliderValue : 0,
-                              max: sliderMax,
-                              onChangeStart: durationMs > 0
-                                  ? (value) => setState(() => _dragMs = value)
-                                  : null,
-                              onChanged: durationMs > 0
-                                  ? (value) => setState(() => _dragMs = value)
-                                  : null,
-                              onChangeEnd: durationMs > 0
-                                  ? (value) {
-                                      setState(() => _dragMs = null);
-                                      player.seekTo(
-                                        Duration(milliseconds: value.round()),
-                                      );
-                                    }
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Expanded(
+                        child: Column(
                           children: [
                             Text(
-                              _formatDuration(displayPosition),
+                              player.inPlaylist
+                                  ? 'PLAYING FROM PLAYLIST'
+                                  : 'PLAYING FROM YOUTIFY',
                               style: const TextStyle(
+                                fontSize: 10,
+                                letterSpacing: 1.2,
                                 color: spotifyMuted,
-                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
+                            const SizedBox(height: 2),
                             Text(
-                              _formatDuration(player.duration),
+                              player.queueTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                color: spotifyMuted,
-                                fontSize: 11,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              player.usesWebView
+                                  ? 'Desktop WebView · Background audio'
+                                  : 'Background audio enabled',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: spotifyGreen,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      IconButton(
+                        onPressed: () => _showMore(context, video, isLiked),
+                        icon: const Icon(Icons.more_horiz),
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  PulseEffect(
+                    active: player.isLoading,
+                    minOpacity: 0.65,
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black54,
+                              blurRadius: 28,
+                              offset: Offset(0, 14),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: ProgressiveArtwork(
+                            url: video.resolvedArtworkUrl,
+                            fallbackIconSize: 72,
+                            fallbackColor: spotifySurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (isUnavailable) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: spotifySurface,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
                         children: [
-                          IconButton(
-                            onPressed: player.toggleShuffle,
-                            icon: Icon(
-                              Icons.shuffle,
-                              color: player.isShuffle
-                                  ? spotifyGreen
-                                  : Colors.white,
-                              size: 24,
+                          const Icon(
+                            Icons.info_outline,
+                            size: 18,
+                            color: Colors.orangeAccent,
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Owner disabled in-app playback for this video.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: spotifyMuted,
+                              ),
                             ),
                           ),
-                          IconButton(
-                            onPressed: player.canPrevious
-                                ? player.previous
-                                : null,
-                            iconSize: 40,
-                            color: Colors.white,
-                            disabledColor: Colors.white24,
-                            icon: const Icon(Icons.skip_previous),
+                          TextButton(
+                            onPressed: () => launchUrl(
+                              Uri.https('www.youtube.com', '/watch', {
+                                'v': video.id,
+                              }),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                            child: const Text('YouTube'),
                           ),
-                          PulseEffect(
-                            active: player.isLoading,
-                            minOpacity: 0.6,
-                            child: Container(
-                              width: 66,
-                              height: 66,
-                              decoration: const BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
+                        ],
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              video.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -.3,
                               ),
-                              child: IconButton(
-                                onPressed: player.togglePlayPause,
-                                iconSize: 38,
-                                color: spotifyBlack,
-                                icon: Icon(
-                                  player.isPlaying
-                                      ? Icons.pause
-                                      : Icons.play_arrow,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              video.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: spotifyMuted,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () =>
+                            FavoritesService.instance.toggle(video),
+                        icon: Icon(
+                          isLiked ? Icons.favorite : Icons.favorite_border,
+                          color: isLiked ? spotifyGreen : Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      if (player.isLoading)
+                        IgnorePointer(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(2),
+                              child: const LinearProgressIndicator(
+                                minHeight: 3,
+                                backgroundColor: Colors.white24,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  spotifyGreen,
                                 ),
                               ),
                             ),
                           ),
-                          IconButton(
-                            onPressed: player.canNext ? player.next : null,
-                            iconSize: 40,
-                            color: Colors.white,
-                            disabledColor: Colors.white24,
-                            icon: const Icon(Icons.skip_next),
+                        ),
+                      SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 3,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 6,
                           ),
-                          IconButton(
-                            onPressed: player.toggleRepeat,
-                            icon: Icon(
-                              Icons.repeat,
-                              color: player.isRepeat
-                                  ? spotifyGreen
-                                  : Colors.white,
-                              size: 24,
-                            ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 14,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          IconButton(
-                            onPressed: () => _showListeningOn(context),
-                            icon: const Icon(
-                              Icons.devices_outlined,
-                              color: spotifyMuted,
-                              size: 20,
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: player.hasQueue
-                                ? () => _showQueue(context, player)
-                                : null,
-                            icon: Icon(
-                              Icons.queue_music,
-                              color: player.hasQueue
-                                  ? Colors.white
-                                  : Colors.white24,
-                              size: 22,
-                            ),
-                          ),
-                        ],
+                          activeTrackColor: Colors.white,
+                          inactiveTrackColor: Colors.white24,
+                          thumbColor: Colors.white,
+                        ),
+                        child: Slider(
+                          value: durationMs > 0 ? sliderValue : 0,
+                          max: sliderMax,
+                          onChangeStart: durationMs > 0
+                              ? (value) => setState(() => _dragMs = value)
+                              : null,
+                          onChanged: durationMs > 0
+                              ? (value) => setState(() => _dragMs = value)
+                              : null,
+                          onChangeEnd: durationMs > 0
+                              ? (value) {
+                                  setState(() => _dragMs = null);
+                                  player.seekTo(
+                                    Duration(milliseconds: value.round()),
+                                  );
+                                }
+                              : null,
+                        ),
                       ),
                     ],
                   ),
-                ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _formatDuration(displayPosition),
+                          style: const TextStyle(
+                            color: spotifyMuted,
+                            fontSize: 11,
+                          ),
+                        ),
+                        Text(
+                          _formatDuration(player.duration),
+                          style: const TextStyle(
+                            color: spotifyMuted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      IconButton(
+                        onPressed: player.toggleShuffle,
+                        icon: Icon(
+                          Icons.shuffle,
+                          color: player.isShuffle ? spotifyGreen : Colors.white,
+                          size: 24,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: player.canPrevious ? player.previous : null,
+                        iconSize: 40,
+                        color: Colors.white,
+                        disabledColor: Colors.white24,
+                        icon: const Icon(Icons.skip_previous),
+                      ),
+                      PulseEffect(
+                        active: player.isLoading,
+                        minOpacity: 0.6,
+                        child: Container(
+                          width: 66,
+                          height: 66,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: IconButton(
+                            onPressed: player.togglePlayPause,
+                            iconSize: 38,
+                            color: spotifyBlack,
+                            icon: Icon(
+                              player.isPlaying ? Icons.pause : Icons.play_arrow,
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: player.canNext ? player.next : null,
+                        iconSize: 40,
+                        color: Colors.white,
+                        disabledColor: Colors.white24,
+                        icon: const Icon(Icons.skip_next),
+                      ),
+                      IconButton(
+                        onPressed: player.toggleRepeat,
+                        icon: Icon(
+                          Icons.repeat,
+                          color: player.isRepeat ? spotifyGreen : Colors.white,
+                          size: 24,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      IconButton(
+                        onPressed: () => _showListeningOn(context),
+                        icon: const Icon(
+                          Icons.devices_outlined,
+                          color: spotifyMuted,
+                          size: 20,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: player.hasQueue
+                            ? () => _showQueue(context, player)
+                            : null,
+                        icon: Icon(
+                          Icons.queue_music,
+                          color: player.hasQueue
+                              ? Colors.white
+                              : Colors.white24,
+                          size: 22,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
