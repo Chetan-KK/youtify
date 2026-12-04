@@ -505,10 +505,13 @@ class _YoutifyShellState extends State<YoutifyShell> {
               leading: const Icon(Icons.queue_music),
               title: const Text('Add to queue'),
               onTap: () {
+                PlayerService.instance.addToQueue(video);
                 Navigator.pop(context);
-                ScaffoldMessenger.of(this.context).showSnackBar(
-                  const SnackBar(content: Text('Added to your queue')),
-                );
+                ScaffoldMessenger.of(this.context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(content: Text('Added "${video.title}" to queue')),
+                  );
               },
             ),
             ListTile(
@@ -2575,49 +2578,88 @@ class _TrackRow extends StatelessWidget {
       final player = PlayerService.instance;
       final isCurrent = player.currentVideo?.id == video.id;
       final isPlaying = isCurrent && player.isPlaying;
-      return ListTile(
-        onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
-        leading: SizedBox(
-          width: 29,
-          child: Center(
-            child: isCurrent
-                ? Icon(
-                    isPlaying ? Icons.graphic_eq : Icons.pause,
-                    color: green,
-                    size: 20,
-                  )
-                : Text(
-                    '${index + 1}',
-                    style: const TextStyle(color: muted, fontSize: 13),
-                  ),
+      return Dismissible(
+        key: ValueKey('track_${video.id}_$index'),
+        direction: DismissDirection.endToStart,
+        confirmDismiss: (_) async {
+          PlayerService.instance.addToQueue(video);
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text('Added "${video.title}" to queue'),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          return false;
+        },
+        background: Container(
+          color: green,
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Add to queue',
+                style: TextStyle(
+                  color: black,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
+              ),
+              SizedBox(width: 8),
+              Icon(Icons.queue_music, color: black),
+            ],
           ),
         ),
-        title: Text(
-          video.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
-            color: isCurrent ? green : null,
+        child: ListTile(
+          onTap: onTap,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 2,
           ),
-        ),
-        subtitle: Text(
-          video.artist,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: muted, fontSize: 11),
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _LikeButton(video: video, size: 20),
-            IconButton(
-              onPressed: onMore,
-              icon: const Icon(Icons.more_vert, size: 20, color: muted),
+          leading: SizedBox(
+            width: 29,
+            child: Center(
+              child: isCurrent
+                  ? Icon(
+                      isPlaying ? Icons.graphic_eq : Icons.pause,
+                      color: green,
+                      size: 20,
+                    )
+                  : Text(
+                      '${index + 1}',
+                      style: const TextStyle(color: muted, fontSize: 13),
+                    ),
             ),
-          ],
+          ),
+          title: Text(
+            video.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
+              color: isCurrent ? green : null,
+            ),
+          ),
+          subtitle: Text(
+            video.artist,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: muted, fontSize: 11),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _LikeButton(video: video, size: 20),
+              IconButton(
+                onPressed: onMore,
+                icon: const Icon(Icons.more_vert, size: 20, color: muted),
+              ),
+            ],
+          ),
         ),
       );
     },

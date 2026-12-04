@@ -35,6 +35,7 @@ class PlayerService extends ChangeNotifier {
   List<Video> _queue = const [];
   String _queueTitle = 'Youtify';
   int _currentIndex = -1;
+  int _manualQueueCount = 0;
 
   bool _isPlaying = false;
   bool _desiredPlaying = false;
@@ -58,6 +59,7 @@ class PlayerService extends ChangeNotifier {
   List<Video> get queue => List.unmodifiable(_queue);
   String get queueTitle => _queueTitle;
   int get currentIndex => _currentIndex;
+  int get manualQueueCount => _manualQueueCount;
 
   bool get isPlaying => _isPlaying;
   bool get isBuffering => _isBuffering;
@@ -76,6 +78,7 @@ class PlayerService extends ChangeNotifier {
   int? get errorCode => _errorCode;
 
   bool get inPlaylist => _queue.length > 1 && _currentIndex >= 0;
+  bool get hasQueue => _queue.isNotEmpty && _currentIndex >= 0;
   bool get canPrevious => inPlaylist && _currentIndex > 0;
   bool get canNext => inPlaylist && _currentIndex < _queue.length - 1;
 
@@ -174,6 +177,7 @@ class PlayerService extends ChangeNotifier {
           .where((v) => v.id.isNotEmpty)
           .toList();
       _currentIndex = (data['currentIndex'] as num?)?.toInt() ?? -1;
+      _manualQueueCount = (data['manualQueueCount'] as num?)?.toInt() ?? 0;
       _position = Duration(
         milliseconds: (data['positionMs'] as num?)?.toInt() ?? 0,
       );
@@ -232,6 +236,7 @@ class PlayerService extends ChangeNotifier {
           'queueTitle': _queueTitle,
           'queue': _queue.take(50).map((v) => v.toJson()).toList(),
           'currentIndex': _currentIndex,
+          'manualQueueCount': _manualQueueCount,
           'positionMs': _position.inMilliseconds,
           'durationMs': _duration.inMilliseconds,
         }),
@@ -242,9 +247,9 @@ class PlayerService extends ChangeNotifier {
   Future<String?> _evalWebJs(String script) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     try {
-      return await _bgChannel.invokeMethod<String>('evalJs', {
-        'script': script,
-      });
+      return await _bgChannel
+          .invokeMethod<String>('evalJs', {'script': script})
+          .timeout(const Duration(seconds: 2), onTimeout: () => null);
     } catch (_) {
       return null;
     }
@@ -268,13 +273,13 @@ class PlayerService extends ChangeNotifier {
         (function() {
           var expectedId = $expectedIdJson;
           var href = (window.location && window.location.href) ? window.location.href : '';
-          if (href.indexOf(expectedId) === -1) return "";
           var p = document.getElementById('movie_player');
           var v = document.querySelector('video');
           if (!p && !v) return "";
           var vData = (p && typeof p.getVideoData === 'function') ? p.getVideoData() : null;
           var vid = (vData && vData.video_id) ? vData.video_id : '';
           if (vid && vid !== expectedId) return "";
+          if (!vid && href.indexOf(expectedId) === -1) return "";
           var state = (p && typeof p.getPlayerState === 'function') ? p.getPlayerState() : (v && v.ended ? 0 : (v && v.paused ? 2 : 1));
           var t = (p && typeof p.getCurrentTime === 'function') ? p.getCurrentTime() : (v ? v.currentTime : 0);
           var d = (p && typeof p.getDuration === 'function') ? p.getDuration() : (v ? v.duration : 0);
@@ -422,7 +427,9 @@ class PlayerService extends ChangeNotifier {
       }
     } catch (_) {
     } finally {
-      _isPollingWeb = false;
+      if (gen == _playbackGeneration) {
+        _isPollingWeb = false;
+      }
     }
   }
 
@@ -526,6 +533,7 @@ class PlayerService extends ChangeNotifier {
   void playTrack(Video video, {List<Video>? queue, String? queueTitle}) {
     _needsRestoreLoad = false;
     _pendingResumePosition = null;
+    _manualQueueCount = 0;
     if (queue != null && queue.length > 1) {
       _queue = List<Video>.from(queue);
       _queueTitle = (queueTitle != null && queueTitle.isNotEmpty)
@@ -533,19 +541,75 @@ class PlayerService extends ChangeNotifier {
           : 'Playlist';
       _currentIndex = _queue.indexWhere((item) => item.id == video.id);
       if (_currentIndex < 0) {
-        _queue = const [];
+        _queue = [video];
         _queueTitle = 'Youtify';
+        _currentIndex = 0;
       }
     } else {
-      _queue = const [];
+      _queue = [video];
       _queueTitle = 'Youtify';
-      _currentIndex = -1;
+      _currentIndex = 0;
     }
 
     if (video.hasBackgroundAudio) {
       _playNativeAudio(video);
     } else {
       _playDesktopWebYoutube(video);
+    }
+  }
+
+  void addToQueue(Video video) {
+    final current = _currentVideo;
+    if (current == null) {
+      playTrack(video);
+      return;
+    }
+    if (_queue.isEmpty || _currentIndex < 0) {
+      _queue = [current];
+      _currentIndex = 0;
+      _manualQueueCount = 0;
+    } else {
+      // Ensure we work on a growable copy
+      _queue = List<Video>.from(_queue);
+    }
+    final insertAt = (_currentIndex + 1 + _manualQueueCount).clamp(
+      0,
+      _queue.length,
+    );
+    _queue.insert(insertAt, video);
+    _manualQueueCount++;
+    notifyListeners();
+    _persistState(force: true);
+  }
+
+  void removeFromQueue(int index) {
+    if (index < 0 || index >= _queue.length || index == _currentIndex) return;
+    _queue = List<Video>.from(_queue)..removeAt(index);
+    if (index < _currentIndex) {
+      _currentIndex--;
+    } else if (index <= _currentIndex + _manualQueueCount) {
+      _manualQueueCount = (_manualQueueCount - 1).clamp(0, _queue.length);
+    }
+    notifyListeners();
+    _persistState(force: true);
+  }
+
+  void playFromQueueIndex(int index) {
+    if (index < 0 || index >= _queue.length) return;
+    _needsRestoreLoad = false;
+    _pendingResumePosition = null;
+    if (index > _currentIndex) {
+      _manualQueueCount = (_manualQueueCount - (index - _currentIndex)).clamp(
+        0,
+        _queue.length,
+      );
+    }
+    _currentIndex = index;
+    final target = _queue[index];
+    if (target.hasBackgroundAudio) {
+      _playNativeAudio(target);
+    } else {
+      _playDesktopWebYoutube(target);
     }
   }
 
@@ -557,6 +621,7 @@ class PlayerService extends ChangeNotifier {
 
     _playbackGeneration++;
     _lastEndedGeneration = -1;
+    _isPollingWeb = false;
     _seekingTo = null;
     _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _currentVideo = video;
@@ -607,6 +672,7 @@ class PlayerService extends ChangeNotifier {
 
     _playbackGeneration++;
     _lastEndedGeneration = -1;
+    _isPollingWeb = false;
     _seekingTo = null;
     _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _currentVideo = video;
@@ -647,6 +713,9 @@ class PlayerService extends ChangeNotifier {
   void next() {
     if (!canNext) return;
     _currentIndex++;
+    if (_manualQueueCount > 0) {
+      _manualQueueCount--;
+    }
     final target = _queue[_currentIndex];
     if (target.hasBackgroundAudio) {
       _playNativeAudio(target);
