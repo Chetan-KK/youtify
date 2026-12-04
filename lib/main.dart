@@ -6,12 +6,12 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'models/media_models.dart';
-import 'screens/player_screen.dart';
 import 'screens/profile_screen.dart';
 import 'services/auth_service.dart';
 import 'services/favorites_service.dart';
 import 'services/liked_playlists_service.dart';
 import 'services/player_service.dart';
+import 'widgets/expandable_player.dart';
 import 'widgets/progressive_artwork.dart';
 import 'widgets/spotify_ui.dart';
 
@@ -106,8 +106,28 @@ class YoutifyApp extends StatelessWidget {
   const YoutifyApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: appNavigatorKey,
     title: 'Youtify',
     debugShowCheckedModeBanner: false,
+    builder: (context, child) => Stack(
+      children: [
+        ?child,
+        AnimatedBuilder(
+          animation: ExpandablePlayerController.instance,
+          builder: (context, overlayChild) => IgnorePointer(
+            ignoring: !ExpandablePlayerController.instance.isOverlayVisible,
+            child: overlayChild,
+          ),
+          child: Navigator(
+            onGenerateRoute: (_) => PageRouteBuilder<void>(
+              opaque: false,
+              pageBuilder: (_, _, _) =>
+                  const Stack(children: [ExpandablePlayerOverlay()]),
+            ),
+          ),
+        ),
+      ],
+    ),
     theme: ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
@@ -449,7 +469,10 @@ class _YoutifyShellState extends State<YoutifyShell> {
       queue: queue,
       queueTitle: queueTitle,
     );
-    Navigator.of(context).push(PlayerScreen.route());
+    final size = MediaQuery.sizeOf(context);
+    ExpandablePlayerController.instance.open(
+      Rect.fromLTWH(8, size.height - 124, size.width - 16, 56),
+    );
   }
 
   void openCollection(String title, {List<Video>? items}) {
@@ -1949,107 +1972,144 @@ class _TasteSetupScreenState extends State<TasteSetupScreen> {
 class _MiniPlayer extends StatelessWidget {
   const _MiniPlayer();
 
+  Rect _findMiniRect(BuildContext context) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      final offset = box.localToGlobal(Offset.zero);
+      return offset & box.size;
+    }
+    final size = MediaQuery.sizeOf(context);
+    return Rect.fromLTWH(8, size.height - 124, size.width - 16, 56);
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: PlayerService.instance,
+    animation: Listenable.merge([
+      PlayerService.instance,
+      ExpandablePlayerController.instance,
+    ]),
     builder: (context, _) {
       final player = PlayerService.instance;
       final video = player.currentVideo;
       if (video == null) return const SizedBox.shrink();
+      final overlayHidden =
+          ExpandablePlayerController.instance.isOverlayVisible;
 
       return Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-        child: InkWell(
-          onTap: () => Navigator.of(context).push(PlayerScreen.route()),
-          borderRadius: BorderRadius.circular(8),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              color: const Color(0xff282828),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    height: 56,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Row(
-                        children: [
-                          PulseEffect(
-                            active: player.isLoading,
-                            minOpacity: 0.5,
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: _Thumbnail(video: video, size: 42),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
+        child: Opacity(
+          opacity: overlayHidden ? 0 : 1,
+          child: Builder(
+            builder: (cardContext) => GestureDetector(
+              onVerticalDragStart: (_) => ExpandablePlayerController.instance
+                  .startDrag(_findMiniRect(cardContext)),
+              onVerticalDragUpdate: (details) =>
+                  ExpandablePlayerController.instance.updateDrag(
+                    details.primaryDelta ?? 0,
+                    MediaQuery.sizeOf(context).height,
+                  ),
+              onVerticalDragEnd: (details) => ExpandablePlayerController
+                  .instance
+                  .endDrag(details.primaryVelocity ?? 0),
+              child: InkWell(
+                onTap: () => ExpandablePlayerController.instance.open(
+                  _findMiniRect(cardContext),
+                ),
+                borderRadius: BorderRadius.circular(8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    color: const Color(0xff282828),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          height: 56,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Row(
                               children: [
-                                Text(
-                                  video.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
+                                PulseEffect(
+                                  active: player.isLoading,
+                                  minOpacity: 0.5,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: _Thumbnail(video: video, size: 42),
                                   ),
                                 ),
-                                Text(
-                                  video.artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: muted,
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        video.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        video.artist,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          color: muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                AnimatedBuilder(
+                                  animation: FavoritesService.instance,
+                                  builder: (context, _) {
+                                    final isLiked = FavoritesService.instance
+                                        .isFavorite(video.id);
+                                    return IconButton(
+                                      onPressed: () => FavoritesService.instance
+                                          .toggle(video),
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        isLiked
+                                            ? Icons.check_circle
+                                            : Icons.add_circle_outline,
+                                        color: isLiked ? green : Colors.white70,
+                                        size: 24,
+                                      ),
+                                    );
+                                  },
+                                ),
+                                IconButton(
+                                  onPressed: player.togglePlayPause,
+                                  icon: Icon(
+                                    player.isPlaying
+                                        ? Icons.pause
+                                        : Icons.play_arrow,
+                                    size: 28,
+                                    color: Colors.white,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          AnimatedBuilder(
-                            animation: FavoritesService.instance,
-                            builder: (context, _) {
-                              final isLiked = FavoritesService.instance
-                                  .isFavorite(video.id);
-                              return IconButton(
-                                onPressed: () =>
-                                    FavoritesService.instance.toggle(video),
-                                visualDensity: VisualDensity.compact,
-                                icon: Icon(
-                                  isLiked
-                                      ? Icons.check_circle
-                                      : Icons.add_circle_outline,
-                                  color: isLiked ? green : Colors.white70,
-                                  size: 24,
-                                ),
-                              );
-                            },
+                        ),
+                        LinearProgressIndicator(
+                          value: player.isLoading ? null : player.progress,
+                          minHeight: 2,
+                          backgroundColor: Colors.white12,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            player.isLoading ? green : Colors.white,
                           ),
-                          IconButton(
-                            onPressed: player.togglePlayPause,
-                            icon: Icon(
-                              player.isPlaying ? Icons.pause : Icons.play_arrow,
-                              size: 28,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-                  LinearProgressIndicator(
-                    value: player.isLoading ? null : player.progress,
-                    minHeight: 2,
-                    backgroundColor: Colors.white12,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      player.isLoading ? green : Colors.white,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
