@@ -5,7 +5,6 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
-import 'dev/dev_browser_fab.dart';
 import 'models/media_models.dart';
 import 'screens/player_screen.dart';
 import 'screens/profile_screen.dart';
@@ -608,7 +607,6 @@ class _YoutifyShellState extends State<YoutifyShell> {
       ),
     ];
     return Scaffold(
-      floatingActionButton: const DevBrowserButton(),
       body: SafeArea(
         bottom: false,
         child: Row(
