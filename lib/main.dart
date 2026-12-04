@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 Future<void> main() async {
@@ -59,7 +60,7 @@ class _HomePageState extends State<HomePage> {
     }
     setState(() => loading = true);
     try {
-      final uri = Uri.https('www.googleapis.com', '/youtube/v3/search', {'part': 'snippet', 'type': 'video', 'videoCategoryId': '10', 'maxResults': '18', 'q': value, 'key': key});
+      final uri = Uri.https('www.googleapis.com', '/youtube/v3/search', {'part': 'snippet', 'type': 'video', 'videoCategoryId': '10', 'videoEmbeddable': 'true', 'maxResults': '18', 'q': value, 'key': key});
       final response = await http.get(uri);
       if (response.statusCode != 200) throw Exception('YouTube search is unavailable. Check your API key and quota.');
       final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -143,7 +144,7 @@ class PlayerPage extends StatefulWidget {
 }
 class _PlayerPageState extends State<PlayerPage> {
   late final YoutubePlayerController controller;
-  @override void initState() { super.initState(); controller = YoutubePlayerController.fromVideoId(videoId: widget.video.id, autoPlay: true, params: const YoutubePlayerParams(showControls: true, showFullscreenButton: true, playsInline: true, strictRelatedVideos: true)); }
+  @override void initState() { super.initState(); controller = YoutubePlayerController.fromVideoId(videoId: widget.video.id, autoPlay: true, params: const YoutubePlayerParams(showControls: true, showFullscreenButton: true, playsInline: true, strictRelatedVideos: true, origin: 'https://www.youtube-nocookie.com')); }
   @override void dispose() { controller.close(); super.dispose(); }
-  @override Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Now playing'), backgroundColor: const Color(0xff0b0b0d)), body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [ClipRRect(borderRadius: BorderRadius.circular(16), child: YoutubePlayer(controller: controller, aspectRatio: 16 / 9)), const SizedBox(height: 20), Text(widget.video.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)), const SizedBox(height: 7), Text(widget.video.artist, style: const TextStyle(color: Color(0xffa3a3aa))), const SizedBox(height: 18), Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xff17171a), borderRadius: BorderRadius.circular(14)), child: Row(children: [const CircleAvatar(backgroundColor: Color(0xff30252a), child: Icon(Icons.graphic_eq, color: Color(0xffff5262))), const SizedBox(width: 12), Expanded(child: Text(widget.video.views, style: const TextStyle(fontWeight: FontWeight.w600))), const Icon(Icons.thumb_up_alt_outlined, size: 20), const SizedBox(width: 20), const Icon(Icons.share_outlined, size: 20)]))]));
+  @override Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Now playing'), backgroundColor: const Color(0xff0b0b0d)), body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [StreamBuilder<YoutubePlayerValue>(stream: controller.stream, initialData: controller.value, builder: (context, snapshot) { final value = snapshot.data ?? controller.value; if (value.error.code == 152 || value.error.code == 101 || value.error.code == 150) { return Container(height: MediaQuery.sizeOf(context).width * 9 / 16, decoration: BoxDecoration(color: const Color(0xff18181c), borderRadius: BorderRadius.circular(16)), child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.open_in_new, size: 34, color: Color(0xffff5262)), const SizedBox(height: 12), const Text('This video can’t play in the app', style: TextStyle(fontWeight: FontWeight.w700)), const SizedBox(height: 4), const Text('The video owner limits embedded playback.', style: TextStyle(color: Color(0xff96969d), fontSize: 12)), const SizedBox(height: 12), FilledButton.icon(onPressed: () => launchUrl(Uri.https('www.youtube.com', '/watch', {'v': widget.video.id}), mode: LaunchMode.externalApplication), icon: const Icon(Icons.play_arrow), label: const Text('Watch on YouTube'))]))); } return ClipRRect(borderRadius: BorderRadius.circular(16), child: YoutubePlayer(controller: controller, aspectRatio: 16 / 9)); }), const SizedBox(height: 20), Text(widget.video.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)), const SizedBox(height: 7), Text(widget.video.artist, style: const TextStyle(color: Color(0xffa3a3aa))), const SizedBox(height: 18), Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xff17171a), borderRadius: BorderRadius.circular(14)), child: Row(children: [const CircleAvatar(backgroundColor: Color(0xff30252a), child: Icon(Icons.graphic_eq, color: Color(0xffff5262))), const SizedBox(width: 12), Expanded(child: Text(widget.video.views, style: const TextStyle(fontWeight: FontWeight.w600))), const Icon(Icons.thumb_up_alt_outlined, size: 20), const SizedBox(width: 20), const Icon(Icons.share_outlined, size: 20)]))]));
 }
