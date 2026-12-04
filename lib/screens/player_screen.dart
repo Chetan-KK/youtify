@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/media_models.dart';
+import '../services/artwork_color_service.dart';
 import '../services/favorites_service.dart';
 import '../services/player_service.dart';
 import '../widgets/progressive_artwork.dart';
@@ -29,6 +30,23 @@ class PlayerScreen extends StatefulWidget {
 class _PlayerScreenState extends State<PlayerScreen> {
   double? _dragMs;
   double _dragOffsetY = 0;
+  Color _bgColor = const Color(0xff2d4046);
+  String? _lastColorUrl;
+
+  void _ensureBgColor(String artworkUrl) {
+    if (_lastColorUrl == artworkUrl) return;
+    _lastColorUrl = artworkUrl;
+    final cached = ArtworkColorService.instance.cached(artworkUrl);
+    if (cached != null) {
+      _bgColor = cached;
+      return;
+    }
+    ArtworkColorService.instance.getDominantColor(artworkUrl).then((color) {
+      if (mounted && _lastColorUrl == artworkUrl && _bgColor != color) {
+        setState(() => _bgColor = color);
+      }
+    });
+  }
 
   String _formatDuration(Duration d) {
     final totalSeconds = d.inSeconds.clamp(0, 359999);
@@ -54,6 +72,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
 
       final isLiked = FavoritesService.instance.isFavorite(video.id);
+      _ensureBgColor(video.resolvedArtworkUrl);
       final durationMs = player.duration.inMilliseconds;
       final currentMs = _dragMs ?? player.position.inMilliseconds.toDouble();
       final sliderMax = durationMs > 0 ? durationMs.toDouble() : 1.0;
@@ -90,13 +109,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
         child: Transform.translate(
           offset: Offset(0, _dragOffsetY),
           child: Scaffold(
-            body: Container(
-              decoration: const BoxDecoration(
+            body: AnimatedContainer(
+              duration: const Duration(milliseconds: 450),
+              curve: Curves.easeOut,
+              decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xff2d4046), Color(0xff161b1d), spotifyBlack],
-                  stops: [0.0, 0.45, 1.0],
+                  colors: [
+                    _bgColor,
+                    Color.lerp(_bgColor, spotifyBlack, 0.58)!,
+                    spotifyBlack,
+                  ],
+                  stops: const [0.0, 0.45, 1.0],
                 ),
               ),
               child: SafeArea(
@@ -274,30 +299,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         children: [
                           if (player.isLoading)
                             IgnorePointer(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(2),
-                                  child: const LinearProgressIndicator(
-                                    minHeight: 3,
-                                    backgroundColor: Colors.white24,
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      spotifyGreen,
-                                    ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(2),
+                                child: const LinearProgressIndicator(
+                                  minHeight: 3,
+                                  backgroundColor: Colors.white24,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    spotifyGreen,
                                   ),
                                 ),
                               ),
                             ),
                           SliderTheme(
                             data: SliderTheme.of(context).copyWith(
+                              padding: EdgeInsets.zero,
                               trackHeight: 3,
                               thumbShape: const RoundSliderThumbShape(
                                 enabledThumbRadius: 6,
                               ),
                               overlayShape: const RoundSliderOverlayShape(
-                                overlayRadius: 14,
+                                overlayRadius: 12,
                               ),
                               activeTrackColor: Colors.white,
                               inactiveTrackColor: Colors.white24,
@@ -324,27 +345,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ),
                         ],
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              _formatDuration(displayPosition),
-                              style: const TextStyle(
-                                color: spotifyMuted,
-                                fontSize: 11,
-                              ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _formatDuration(displayPosition),
+                            style: const TextStyle(
+                              color: spotifyMuted,
+                              fontSize: 11,
                             ),
-                            Text(
-                              _formatDuration(player.duration),
-                              style: const TextStyle(
-                                color: spotifyMuted,
-                                fontSize: 11,
-                              ),
+                          ),
+                          Text(
+                            _formatDuration(player.duration),
+                            style: const TextStyle(
+                              color: spotifyMuted,
+                              fontSize: 11,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       Row(

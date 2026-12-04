@@ -13,6 +13,7 @@ class ProgressiveArtwork extends StatefulWidget {
     this.fit = BoxFit.cover,
     this.fallbackIconSize = 36,
     this.fallbackColor = const Color(0xff333333),
+    this.loadHd = true,
   });
 
   final String url;
@@ -21,6 +22,7 @@ class ProgressiveArtwork extends StatefulWidget {
   final BoxFit fit;
   final double fallbackIconSize;
   final Color fallbackColor;
+  final bool loadHd;
 
   @override
   State<ProgressiveArtwork> createState() => _ProgressiveArtworkState();
@@ -105,7 +107,7 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
       ),
     );
 
-    if (hdUrl == null) return lowImage;
+    if (!widget.loadHd || hdUrl == null) return lowImage;
 
     return Stack(
       fit: StackFit.passthrough,

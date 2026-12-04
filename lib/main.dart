@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -8,10 +9,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'models/media_models.dart';
 import 'screens/player_screen.dart';
 import 'screens/profile_screen.dart';
+import 'services/artwork_color_service.dart';
 import 'services/auth_service.dart';
 import 'services/favorites_service.dart';
 import 'services/liked_playlists_service.dart';
 import 'services/player_service.dart';
+import 'services/recent_searches_service.dart';
 import 'widgets/progressive_artwork.dart';
 import 'widgets/spotify_ui.dart';
 
@@ -26,6 +29,7 @@ Future<void> main() async {
   await AuthService.instance.init();
   await FavoritesService.instance.init();
   await LikedPlaylistsService.instance.init();
+  await RecentSearchesService.instance.init();
   await PlayerService.instance.init();
   runApp(const YoutifyApp());
 }
@@ -439,6 +443,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
   void _selectTab(int index) => setState(() => tab = index);
 
   void play(Video video, {List<Video>? queue, String? queueTitle}) {
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       activeVideo = video;
       recent.removeWhere((item) => item.id == video.id);
@@ -595,6 +600,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
         loading: loading,
         onSearch: searchVideos,
         onPlay: play,
+        onMore: showSongMenu,
         onCollection: openCollection,
         onAlbum: openAlbum,
       ),
@@ -964,7 +970,7 @@ class _FilterChip extends StatelessWidget {
   );
 }
 
-class SearchTab extends StatelessWidget {
+class SearchTab extends StatefulWidget {
   const SearchTab({
     super.key,
     required this.controller,
@@ -975,6 +981,7 @@ class SearchTab extends StatelessWidget {
     required this.loading,
     required this.onSearch,
     required this.onPlay,
+    required this.onMore,
     required this.onCollection,
     required this.onAlbum,
   });
@@ -985,7 +992,9 @@ class SearchTab extends StatelessWidget {
   final String? error;
   final bool loading;
   final ValueChanged<String> onSearch;
-  final ValueChanged<Video> onPlay;
+  final void Function(Video video, {List<Video>? queue, String? queueTitle})
+  onPlay;
+  final ValueChanged<Video> onMore;
   final void Function(String, {List<Video>? items}) onCollection;
   final ValueChanged<MusicAlbum> onAlbum;
   static const genres = <(String, Color)>[
@@ -998,112 +1007,355 @@ class SearchTab extends StatelessWidget {
     ('New releases', Color(0xff8d67ab)),
     ('Throwbacks', Color(0xffba5d07)),
   ];
+
+  @override
+  State<SearchTab> createState() => _SearchTabState();
+}
+
+class _SearchTabState extends State<SearchTab> {
+  final FocusNode _focusNode = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_handleFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _focusNode
+      ..removeListener(_handleFocusChange)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _handleFocusChange() {
+    if (mounted && _focused != _focusNode.hasFocus) {
+      setState(() => _focused = _focusNode.hasFocus);
+    }
+  }
+
+  bool get _isSearchActive => _focused || widget.query.isNotEmpty;
+
+  void _exitSearch() {
+    _focusNode.unfocus();
+    widget.controller.clear();
+    widget.onSearch('');
+  }
+
   @override
   Widget build(BuildContext context) => CustomScrollView(
     slivers: [
       SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
-          child: Text(
-            query.isEmpty ? 'Search' : 'Search results',
-            style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: AnimatedOpacity(
+            opacity: _isSearchActive ? 0 : 1,
+            duration: const Duration(milliseconds: 180),
+            child: _isSearchActive
+                ? const SizedBox(width: double.infinity, height: 0)
+                : const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 24, 20, 18),
+                    child: Text(
+                      'Search',
+                      style: TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
           ),
         ),
       ),
       SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Container(
-            height: 48,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(5),
-            ),
-            child: TextField(
-              controller: controller,
-              onSubmitted: onSearch,
-              style: const TextStyle(color: black),
-              decoration: InputDecoration(
-                hintText: 'Search songs or paste YouTube playlist URL',
-                hintStyle: const TextStyle(color: Color(0xff707070)),
-                prefixIcon: const Icon(Icons.search, color: black),
-                suffixIcon: IconButton(
-                  onPressed: () => onSearch(controller.text),
-                  icon: const Icon(Icons.arrow_forward, color: black),
+          padding: EdgeInsets.fromLTRB(
+            _isSearchActive ? 8 : 16,
+            _isSearchActive ? 12 : 0,
+            16,
+            8,
+          ),
+          child: Row(
+            children: [
+              if (_isSearchActive)
+                IconButton(
+                  onPressed: _exitSearch,
+                  icon: const Icon(Icons.arrow_back, color: Colors.white),
                 ),
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(vertical: 13),
+              Expanded(
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: TextField(
+                    focusNode: _focusNode,
+                    controller: widget.controller,
+                    onSubmitted: widget.onSearch,
+                    textAlignVertical: TextAlignVertical.center,
+                    style: const TextStyle(
+                      color: black,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'What do you want to listen to?',
+                      hintStyle: const TextStyle(
+                        color: Color(0xff535353),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                      prefixIcon: const Icon(Icons.search, color: black),
+                      suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: widget.controller,
+                        builder: (context, value, _) {
+                          if (value.text.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                onPressed: () {
+                                  widget.controller.clear();
+                                  widget.onSearch('');
+                                },
+                                icon: const Icon(
+                                  Icons.close,
+                                  color: black,
+                                  size: 20,
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: () {
+                                  _focusNode.unfocus();
+                                  widget.onSearch(widget.controller.text);
+                                },
+                                icon: const Icon(
+                                  Icons.arrow_forward,
+                                  color: black,
+                                  size: 20,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
-      if (error != null)
+      if (widget.error != null)
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Text(
-              error!,
+              widget.error!,
               style: const TextStyle(color: Colors.orangeAccent),
             ),
           ),
         ),
-      if (loading && query.isNotEmpty) ...[
-        const SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 20, 16, 10),
-            child: _SkeletonBox(width: 150, height: 18),
-          ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-          sliver: SliverGrid.builder(
-            itemCount: 6,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: MediaQuery.sizeOf(context).width > 650 ? 3 : 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 16,
-              childAspectRatio: .76,
-            ),
-            itemBuilder: (_, _) => const _CardSkeleton(),
-          ),
-        ),
-      ] else if (query.isNotEmpty) ...[
-        if (albums.isNotEmpty) ...[
+      if (widget.loading && widget.query.isNotEmpty)
+        SliverList.builder(
+          itemCount: 8,
+          itemBuilder: (_, _) => const _TrackSkeletonRow(),
+        )
+      else if (widget.query.isNotEmpty) ...[
+        if (widget.videos.isEmpty)
           const SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 20, 16, 6),
-              child: Text(
-                'Albums & playlists',
-                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+              padding: EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  'No songs found',
+                  style: TextStyle(color: muted, fontSize: 14),
+                ),
               ),
             ),
-          ),
-          SliverToBoxAdapter(
-            child: _AlbumShelf(albums: albums, onTap: onAlbum),
-          ),
-        ],
-        SliverToBoxAdapter(
-          child: _SectionHeading(
-            title: 'Songs and videos',
-            onSeeAll: () => onCollection('Search results', items: videos),
-          ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-          sliver: SliverGrid.builder(
-            itemCount: videos.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: MediaQuery.sizeOf(context).width > 650 ? 3 : 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 16,
-              childAspectRatio: .76,
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.only(top: 6, bottom: 28),
+            sliver: SliverList.builder(
+              itemCount: widget.videos.length,
+              itemBuilder: (context, i) {
+                final video = widget.videos[i];
+                return _TrackRow(
+                  index: i,
+                  video: video,
+                  onTap: () {
+                    RecentSearchesService.instance.add(video);
+                    widget.onPlay(
+                      video,
+                      queue: widget.videos,
+                      queueTitle: 'Search: ${widget.query}',
+                    );
+                  },
+                  onMore: () => widget.onMore(video),
+                );
+              },
             ),
-            itemBuilder: (context, i) =>
-                _CoverCard(video: videos[i], onTap: () => onPlay(videos[i])),
           ),
-        ),
-      ] else ...[
+      ] else if (_isSearchActive)
+        AnimatedBuilder(
+          animation: Listenable.merge([
+            RecentSearchesService.instance,
+            PlayerService.instance,
+          ]),
+          builder: (context, _) {
+            final recents = RecentSearchesService.instance.items;
+            if (recents.isEmpty) {
+              return const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(20, 32, 20, 20),
+                  child: Column(
+                    children: [
+                      Text(
+                        'Play what you love',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      SizedBox(height: 6),
+                      Text(
+                        'Songs you search and play will appear here.',
+                        style: TextStyle(color: muted, fontSize: 12.5),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            return SliverMainAxisGroup(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 12, 6),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Recents',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: RecentSearchesService.instance.clear,
+                          child: const Text(
+                            'Clear',
+                            style: TextStyle(
+                              color: muted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 28),
+                  sliver: SliverList.builder(
+                    itemCount: recents.length,
+                    itemBuilder: (context, i) {
+                      final video = recents[i];
+                      final player = PlayerService.instance;
+                      final isCurrent = player.currentVideo?.id == video.id;
+                      final isPlaying = isCurrent && player.isPlaying;
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 2,
+                        ),
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ProgressiveArtwork(
+                                  url: video.resolvedArtworkUrl,
+                                  width: 48,
+                                  height: 48,
+                                  loadHd: false,
+                                  fallbackIconSize: 20,
+                                ),
+                                if (isCurrent)
+                                  Container(
+                                    color: const Color(0x88000000),
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      isPlaying
+                                          ? Icons.graphic_eq
+                                          : Icons.pause,
+                                      color: green,
+                                      size: 22,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        title: Text(
+                          video.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: isCurrent
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            color: isCurrent ? green : null,
+                          ),
+                        ),
+                        subtitle: Text(
+                          video.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: muted, fontSize: 11.5),
+                        ),
+                        trailing: IconButton(
+                          onPressed: () =>
+                              RecentSearchesService.instance.remove(video.id),
+                          icon: const Icon(Icons.close, color: muted, size: 18),
+                        ),
+                        onTap: () {
+                          RecentSearchesService.instance.add(video);
+                          widget.onPlay(
+                            video,
+                            queue: recents,
+                            queueTitle: 'Recents',
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
+        )
+      else ...[
         const SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(16, 24, 16, 12),
@@ -1120,10 +1372,10 @@ class SearchTab extends StatelessWidget {
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
             childAspectRatio: 1.75,
-            children: genres
+            children: SearchTab.genres
                 .map(
                   (genre) => InkWell(
-                    onTap: () => onSearch('${genre.$1} music video'),
+                    onTap: () => widget.onSearch('${genre.$1} music video'),
                     borderRadius: BorderRadius.circular(6),
                     child: Container(
                       padding: const EdgeInsets.all(14),
@@ -1160,13 +1412,13 @@ class SearchTab extends StatelessWidget {
         SliverToBoxAdapter(
           child: _SectionHeading(
             title: 'Popular music videos',
-            onSeeAll: () => onCollection('Popular music videos'),
+            onSeeAll: () => widget.onCollection('Popular music videos'),
           ),
         ),
         SliverToBoxAdapter(
           child: _VideoShelf(
-            videos: videos,
-            onPlay: onPlay,
+            videos: widget.videos,
+            onPlay: widget.onPlay,
             subtitle: 'Music video · YouTube Music',
           ),
         ),
@@ -1295,7 +1547,7 @@ class _LibraryTabState extends State<LibraryTab> {
                   crossAxisCount: 2,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
-                  childAspectRatio: .8,
+                  childAspectRatio: .72,
                 ),
                 itemBuilder: (context, i) {
                   if (i == 0) {
@@ -1421,6 +1673,34 @@ class _CollectionScreenState extends State<CollectionScreen> {
   bool _loadingMore = false;
   String? _loadError;
 
+  Color _bgColor = const Color(0xff354044);
+  String? _lastColorUrl;
+
+  void _ensureBgColor(String? artworkUrl) {
+    if (_title == 'Liked Songs') {
+      _bgColor = const Color(0xff4527a0);
+      return;
+    }
+    if (artworkUrl == null ||
+        artworkUrl.isEmpty ||
+        _lastColorUrl == artworkUrl) {
+      return;
+    }
+    _lastColorUrl = artworkUrl;
+    final cached = ArtworkColorService.instance.cached(artworkUrl);
+    if (cached != null) {
+      _bgColor = cached;
+      return;
+    }
+    ArtworkColorService.instance
+        .getDominantColor(artworkUrl, fallback: const Color(0xff354044))
+        .then((color) {
+          if (mounted && _lastColorUrl == artworkUrl && _bgColor != color) {
+            setState(() => _bgColor = color);
+          }
+        });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1513,6 +1793,12 @@ class _CollectionScreenState extends State<CollectionScreen> {
           )
         : null;
     final showPlaylistLike = currentAlbum != null && _title != 'Liked Songs';
+    final effectiveCoverUrl =
+        widget.coverUrl ??
+        (_coverVideoId != null
+            ? 'https://i.ytimg.com/vi/$_coverVideoId/mqdefault.jpg'
+            : null);
+    _ensureBgColor(effectiveCoverUrl);
     return Scaffold(
       bottomNavigationBar: _AppBottomBar(
         selectedTab: 0,
@@ -1522,13 +1808,15 @@ class _CollectionScreenState extends State<CollectionScreen> {
           widget.onSelectTab?.call(index);
         },
       ),
-      body: Container(
-        decoration: const BoxDecoration(
+      body: AnimatedContainer(
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xff354044), black],
-            stops: [0, .48],
+            colors: [_bgColor, black],
+            stops: const [0, .48],
           ),
         ),
         child: SafeArea(
@@ -1960,7 +2248,10 @@ class _MiniPlayer extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
         child: InkWell(
-          onTap: () => Navigator.of(context).push(PlayerScreen.route()),
+          onTap: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            Navigator.of(context).push(PlayerScreen.route());
+          },
           borderRadius: BorderRadius.circular(8),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
@@ -2242,54 +2533,58 @@ class _CoverCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AspectRatio(
-                aspectRatio: 1,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Container(
-                      decoration: isCurrent
-                          ? BoxDecoration(
-                              borderRadius: BorderRadius.circular(7),
-                              border: Border.all(color: green, width: 2),
-                            )
-                          : null,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: _Thumbnail(video: video, imageUrl: imageUrl),
-                      ),
+              Expanded(
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Container(
+                          decoration: isCurrent
+                              ? BoxDecoration(
+                                  borderRadius: BorderRadius.circular(7),
+                                  border: Border.all(color: green, width: 2),
+                                )
+                              : null,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: _Thumbnail(video: video, imageUrl: imageUrl),
+                          ),
+                        ),
+                        if (showLike)
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: Container(
+                              decoration: const BoxDecoration(
+                                color: Color(0x99000000),
+                                shape: BoxShape.circle,
+                              ),
+                              child: _LikeButton(video: video, size: 18),
+                            ),
+                          ),
+                        if (isCurrent)
+                          Positioned(
+                            bottom: 6,
+                            right: 6,
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              decoration: const BoxDecoration(
+                                color: green,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                isPlaying ? Icons.graphic_eq : Icons.pause,
+                                color: black,
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                    if (showLike)
-                      Positioned(
-                        top: 4,
-                        right: 4,
-                        child: Container(
-                          decoration: const BoxDecoration(
-                            color: Color(0x99000000),
-                            shape: BoxShape.circle,
-                          ),
-                          child: _LikeButton(video: video, size: 18),
-                        ),
-                      ),
-                    if (isCurrent)
-                      Positioned(
-                        bottom: 6,
-                        right: 6,
-                        child: Container(
-                          width: 30,
-                          height: 30,
-                          decoration: const BoxDecoration(
-                            color: green,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            isPlaying ? Icons.graphic_eq : Icons.pause,
-                            color: black,
-                            size: 18,
-                          ),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -2567,10 +2862,8 @@ class _TrackRow extends StatelessWidget {
       final player = PlayerService.instance;
       final isCurrent = player.currentVideo?.id == video.id;
       final isPlaying = isCurrent && player.isPlaying;
-      return Dismissible(
-        key: ValueKey('track_${video.id}_$index'),
-        direction: DismissDirection.endToStart,
-        confirmDismiss: (_) async {
+      return _SwipeToQueueTile(
+        onQueue: () {
           PlayerService.instance.addToQueue(video);
           ScaffoldMessenger.of(context)
             ..hideCurrentSnackBar()
@@ -2580,47 +2873,40 @@ class _TrackRow extends StatelessWidget {
                 duration: const Duration(seconds: 2),
               ),
             );
-          return false;
         },
-        background: Container(
-          color: green,
-          alignment: Alignment.centerRight,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Add to queue',
-                style: TextStyle(
-                  color: black,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
-                ),
-              ),
-              SizedBox(width: 8),
-              Icon(Icons.queue_music, color: black),
-            ],
-          ),
-        ),
         child: ListTile(
           onTap: onTap,
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 18,
             vertical: 2,
           ),
-          leading: SizedBox(
-            width: 29,
-            child: Center(
-              child: isCurrent
-                  ? Icon(
-                      isPlaying ? Icons.graphic_eq : Icons.pause,
-                      color: green,
-                      size: 20,
-                    )
-                  : Text(
-                      '${index + 1}',
-                      style: const TextStyle(color: muted, fontSize: 13),
+          leading: ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ProgressiveArtwork(
+                    url: video.resolvedArtworkUrl,
+                    width: 48,
+                    height: 48,
+                    loadHd: false,
+                    fallbackIconSize: 20,
+                  ),
+                  if (isCurrent)
+                    Container(
+                      color: const Color(0x88000000),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        isPlaying ? Icons.graphic_eq : Icons.pause,
+                        color: green,
+                        size: 22,
+                      ),
                     ),
+                ],
+              ),
             ),
           ),
           title: Text(
@@ -2653,6 +2939,118 @@ class _TrackRow extends StatelessWidget {
       );
     },
   );
+}
+
+class _SwipeToQueueTile extends StatefulWidget {
+  const _SwipeToQueueTile({required this.onQueue, required this.child});
+  final VoidCallback onQueue;
+  final Widget child;
+
+  @override
+  State<_SwipeToQueueTile> createState() => _SwipeToQueueTileState();
+}
+
+class _SwipeToQueueTileState extends State<_SwipeToQueueTile>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _resetController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  );
+  Animation<double>? _resetAnim;
+  double _dragX = 0;
+  bool _triggeredHaptic = false;
+
+  @override
+  void dispose() {
+    _resetController.dispose();
+    super.dispose();
+  }
+
+  void _animateBack() {
+    final start = _dragX;
+    if (start == 0) return;
+    _resetAnim =
+        Tween<double>(begin: start, end: 0).animate(
+          CurvedAnimation(parent: _resetController, curve: Curves.easeOutCubic),
+        )..addListener(() {
+          if (mounted) {
+            setState(() => _dragX = _resetAnim!.value);
+          }
+        });
+    _resetController
+      ..reset()
+      ..forward();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final triggerThreshold = screenWidth * 0.45;
+    final maxDrag = screenWidth * 0.55;
+    final reached = -_dragX >= triggerThreshold;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: (_) {
+        _resetController.stop();
+        _triggeredHaptic = false;
+      },
+      onHorizontalDragUpdate: (details) {
+        final next = (_dragX + details.delta.dx).clamp(-maxDrag, 0.0);
+        if (-next >= triggerThreshold && !_triggeredHaptic) {
+          _triggeredHaptic = true;
+          HapticFeedback.lightImpact();
+        } else if (-next < triggerThreshold) {
+          _triggeredHaptic = false;
+        }
+        if (next != _dragX) {
+          setState(() => _dragX = next);
+        }
+      },
+      onHorizontalDragEnd: (_) {
+        if (-_dragX >= triggerThreshold) {
+          widget.onQueue();
+        }
+        _animateBack();
+      },
+      onHorizontalDragCancel: _animateBack,
+      child: Stack(
+        alignment: Alignment.centerRight,
+        children: [
+          if (_dragX < 0)
+            Positioned.fill(
+              child: Container(
+                color: reached ? green : const Color(0xff188c44),
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      reached ? 'Release to queue' : 'Add to queue',
+                      style: const TextStyle(
+                        color: black,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      reached ? Icons.playlist_add_check : Icons.queue_music,
+                      color: black,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          Transform.translate(
+            offset: Offset(_dragX, 0),
+            child: ColoredBox(color: black, child: widget.child),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _LikeButton extends StatelessWidget {
@@ -2757,9 +3155,13 @@ class _CardSkeleton extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AspectRatio(
-          aspectRatio: 1,
-          child: _SkeletonBox(height: double.infinity, radius: 6),
+        Expanded(
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: _SkeletonBox(height: double.infinity, radius: 6),
+            ),
+          ),
         ),
         SizedBox(height: 8),
         _SkeletonBox(width: 110, height: 12),
