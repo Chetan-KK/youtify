@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -377,6 +379,92 @@ class _PulseEffectState extends State<PulseEffect>
         return Opacity(opacity: opacity, child: child);
       },
       child: widget.child,
+    );
+  }
+}
+
+/// Animated 3-bar Spotify-style equalizer icon for the currently playing track.
+class PlayingBarsIcon extends StatefulWidget {
+  const PlayingBarsIcon({
+    super.key,
+    this.playing = true,
+    this.color = spotifyGreen,
+    this.size = 18,
+  });
+
+  final bool playing;
+  final Color color;
+  final double size;
+
+  @override
+  State<PlayingBarsIcon> createState() => _PlayingBarsIconState();
+}
+
+class _PlayingBarsIconState extends State<PlayingBarsIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.playing) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayingBarsIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.playing && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!widget.playing && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final barWidth = (widget.size * 0.18).clamp(2.0, 4.0);
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final t = _controller.value * 2 * math.pi;
+          final factors = widget.playing
+              ? [
+                  0.32 + 0.68 * (0.5 + 0.5 * math.sin(t)),
+                  0.32 + 0.68 * (0.5 + 0.5 * math.sin(t + 2.1)),
+                  0.32 + 0.68 * (0.5 + 0.5 * math.sin(t + 4.2)),
+                ]
+              : const [0.35, 0.55, 0.28];
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final f in factors)
+                Container(
+                  width: barWidth,
+                  height: widget.size * f,
+                  decoration: BoxDecoration(
+                    color: widget.color,
+                    borderRadius: BorderRadius.circular(barWidth / 2),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

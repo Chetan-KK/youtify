@@ -162,17 +162,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  player.usesWebView
-                                      ? 'Desktop WebView · Background audio'
-                                      : 'Background audio enabled',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: spotifyGreen,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
                               ],
                             ),
                           ),
@@ -503,6 +492,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           url: item.resolvedArtworkUrl,
                           width: 44,
                           height: 44,
+                          loadHd: false,
                           fallbackIconSize: 20,
                         ),
                       ),
@@ -529,21 +519,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           fontSize: 11,
                         ),
                       ),
-                      trailing: isCurrent
-                          ? Icon(
-                              player.isPlaying ? Icons.graphic_eq : Icons.pause,
-                              color: spotifyGreen,
-                              size: 18,
-                            )
-                          : IconButton(
-                              onPressed: () => player.removeFromQueue(index),
-                              icon: const Icon(
-                                Icons.close,
-                                color: spotifyMuted,
-                                size: 18,
+                      trailing: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: isCurrent
+                            ? Center(
+                                child: PlayingBarsIcon(
+                                  playing: player.isPlaying,
+                                  color: spotifyGreen,
+                                  size: 18,
+                                ),
+                              )
+                            : IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 40,
+                                  minHeight: 40,
+                                ),
+                                onPressed: () => player.removeFromQueue(index),
+                                icon: const Icon(
+                                  Icons.close,
+                                  color: spotifyMuted,
+                                  size: 18,
+                                ),
+                                tooltip: 'Remove from queue',
                               ),
-                              tooltip: 'Remove from queue',
-                            ),
+                      ),
                       onTap: () {
                         Navigator.pop(context);
                         player.playFromQueueIndex(index);
