@@ -1,0 +1,87 @@
+name: Build and Release Optimized APKs
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Optimized APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: "zulu"
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+
+      - name: Create .env asset from GitHub Secrets
+        run: |
+          {
+            echo "YOUTUBE_API_KEY=${{ secrets.YOUTUBE_API_KEY }}"
+            echo "AUTH_API_URL=${{ secrets.AUTH_API_URL || 'https://youtify-server.vercel.app' }}"
+          } > .env
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build optimized split release APKs
+        run: |
+          flutter build apk \
+            --release \
+            --split-per-abi \
+            --obfuscate \
+            --split-debug-info=build/debug-info
+
+      - name: Get version from pubspec.yaml
+        id: version
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | cut -d ' ' -f 2 | tr -d '\r')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Version: $VERSION"
+
+      - name: Create Release and Upload Optimized APKs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}-${{ github.run_number }}
+          name: Release v${{ steps.version.outputs.version }} (Build ${{ github.run_number }})
+          body: |
+            ## Youtify Release v${{ steps.version.outputs.version }}
+
+            **Build Number:** ${{ github.run_number }}
+            **Commit:** ${{ github.sha }}
+
+            ### Changes
+            Built from commit: ${{ github.event.head_commit.message }}
+
+            ### Which APK should I download?
+            These APKs are built with **R8 code/resource shrinking**, **icon tree-shaking**, **Dart obfuscation**, and **per-CPU ABI splitting** (similar to Play Store `.aab` delivery) for smaller downloads and smoother performance:
+
+            | APK File | Compatible Devices |
+            | --- | --- |
+            | `app-arm64-v8a-release.apk` | **Recommended** — Almost all modern 64-bit Android phones (Android 8+, Snapdragon, Dimensity, Exynos, Tensor) |
+            | `app-armeabi-v7a-release.apk` | Older 32-bit ARM Android phones |
+            | `app-x86_64-release.apk` | 64-bit x86 Android emulators, Chromebooks, or x86 tablets |
+
+            > **Tip:** If you are unsure which one to pick on a modern Android phone, download **`app-arm64-v8a-release.apk`**.
+          files: |
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            build/app/outputs/flutter-apk/app-x86_64-release.apk
+          draft: false
+          prerelease: false
