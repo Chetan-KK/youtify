@@ -36,8 +36,8 @@ jobs:
       - name: Create .env asset from GitHub Secrets
         run: |
           {
-            echo "YOUTUBE_API_KEY=${{ secrets.YOUTUBE_API_KEY }}"
-            echo "AUTH_API_URL=${{ secrets.AUTH_API_URL || 'https://youtify-server.vercel.app' }}"
+            echo "APP_MODE=prod"
+            echo "AUTH_API_URL=${{ secrets.AUTH_API_URL }}"
           } > .env
 
       - name: Get dependencies

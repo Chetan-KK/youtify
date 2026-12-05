@@ -6,7 +6,7 @@ Thank you for your interest in contributing to **Youtify**! Follow the steps bel
 
 - **Flutter SDK** (`stable` channel, Dart 3.10+)
 - **Java 17** and **Android SDK** (for building/running on Android)
-- **YouTube Data API v3 Key** (from Google Cloud Console) for live search and full playlist loading
+- **Backend URL** (`AUTH_API_URL`, or run the backend locally for development)
 
 ## Local Setup
 
@@ -18,8 +18,9 @@ Thank you for your interest in contributing to **Youtify**! Follow the steps bel
 
 2. **Create a `.env` file** in the project root (never commit this file — it is already in `.gitignore`):
    ```env
-   YOUTUBE_API_KEY=your_youtube_data_api_v3_key
-   AUTH_API_URL=https://youtify-server.vercel.app
+   AUTH_API_URL=https://your-server.vercel.app
+   APP_MODE=dev
+   DEV_API_URL=http://127.0.0.1:4000
    ```
 
 3. **Install dependencies** and run the app:

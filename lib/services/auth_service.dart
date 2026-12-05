@@ -34,7 +34,7 @@ class AuthService extends ChangeNotifier {
 
   String get _baseUrl {
     final mode = dotenv.env['APP_MODE']?.trim().toLowerCase();
-    if (mode == 'dev') {
+    if (!kReleaseMode && mode == 'dev') {
       final devUrl = dotenv.env['DEV_API_URL']?.trim();
       if (devUrl != null && devUrl.isNotEmpty) {
         return devUrl.replaceAll(RegExp(r'/$'), '');
@@ -45,7 +45,7 @@ class AuthService extends ChangeNotifier {
     if (configured != null && configured.isNotEmpty) {
       return configured.replaceAll(RegExp(r'/$'), '');
     }
-    return 'https://youtify-server.vercel.app';
+    return kReleaseMode ? '' : 'http://127.0.0.1:4000';
   }
 
   Future<void> init() async {

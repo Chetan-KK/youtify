@@ -251,82 +251,31 @@ class _YoutifyShellState extends State<YoutifyShell> {
       openAlbum(album);
       return;
     }
-    final key = dotenv.env['YOUTUBE_API_KEY'] ?? '';
     if (search.isEmpty) return;
-    if (key.isEmpty || key == 'YOUR_YOUTUBE_API_KEY') {
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) {
       setState(() => videos = demoVideos);
       return;
     }
     setState(() => loading = true);
     try {
-      final uri = Uri.https('www.googleapis.com', '/youtube/v3/search', {
-        'part': 'snippet',
-        'type': 'video',
-        'videoCategoryId': '10',
-        'videoEmbeddable': 'true',
-        'maxResults': '24',
-        'q': search,
-        'key': key,
-      });
-      final playlistUri = Uri.https(
-        'www.googleapis.com',
-        '/youtube/v3/search',
-        {
-          'part': 'snippet',
-          'type': 'playlist',
-          'maxResults': '10',
-          'q': search,
-          'key': key,
-        },
-      );
-      final responses = await Future.wait([
-        http.get(uri),
-        http.get(playlistUri),
-      ]);
-      final response = responses[0];
+      final uri = Uri.parse('$base/youtube/search')
+          .replace(queryParameters: {'q': search});
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
-        throw Exception('YouTube search failed. Check the API key and quota.');
+        throw Exception('Search failed (${response.statusCode}).');
       }
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final found = (data['items'] as List).map((item) {
-        final snippet = item['snippet'];
-        return Video(
-          id: item['id']['videoId'],
-          title: snippet['title'],
-          artist: snippet['channelTitle'],
-        );
-      }).toList();
-      final foundAlbums = <MusicAlbum>[];
-      if (responses[1].statusCode == 200) {
-        final playlistData =
-            jsonDecode(responses[1].body) as Map<String, dynamic>;
-        for (final item in playlistData['items'] as List) {
-          final playlistId = item['id']?['playlistId'];
-          final snippet = item['snippet'];
-          if (playlistId is String &&
-              playlistId.isNotEmpty &&
-              snippet != null) {
-            final thumbs = snippet['thumbnails'] as Map<String, dynamic>?;
-            final thumbUrl =
-                (thumbs?['high']?['url'] ??
-                        thumbs?['medium']?['url'] ??
-                        thumbs?['default']?['url'])
-                    as String?;
-            final vidMatch = thumbUrl != null
-                ? RegExp(r'/vi/([^/]+)/').firstMatch(thumbUrl)?.group(1)
-                : null;
-            foundAlbums.add(
-              MusicAlbum(
-                playlistId: playlistId,
-                title: snippet['title'] as String? ?? 'YouTube Playlist',
-                artist: snippet['channelTitle'] as String? ?? 'YouTube Music',
-                coverVideoId: vidMatch ?? demoAlbums.first.coverVideoId,
-                coverUrl: thumbUrl,
-              ),
-            );
-          }
-        }
-      }
+      final found = (data['videos'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(Video.fromJson)
+          .where((v) => v.id.isNotEmpty)
+          .toList();
+      final foundAlbums = (data['albums'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(MusicAlbum.fromJson)
+          .where((a) => a.playlistId.isNotEmpty)
+          .toList();
       if (mounted) {
         setState(() {
           videos = found;
@@ -365,8 +314,8 @@ class _YoutifyShellState extends State<YoutifyShell> {
     })
   >
   _loadAlbumPage(MusicAlbum album, String? pageToken) async {
-    final key = dotenv.env['YOUTUBE_API_KEY'] ?? '';
-    if (key.isEmpty || key == 'YOUR_YOUTUBE_API_KEY') {
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) {
       final preview = [
         Video(
           id: album.coverVideoId,
@@ -378,90 +327,35 @@ class _YoutifyShellState extends State<YoutifyShell> {
       albumNextPageTokens[album.playlistId] = null;
       return (
         title: album.title,
-        subtitle: 'Add YOUTUBE_API_KEY to load every song in this playlist.',
+        subtitle: 'Configure AUTH_API_URL to load every song in this playlist.',
         coverVideoId: album.coverVideoId,
         tracks: preview,
         nextPageToken: null,
       );
     }
 
-    final params = <String, String>{
-      'part': 'snippet,contentDetails',
-      'playlistId': album.playlistId,
-      'maxResults': '50',
-      'key': key,
-    };
+    final params = <String, String>{'id': album.playlistId};
     if (pageToken != null) {
       params['pageToken'] = pageToken;
     }
-    final itemsUri = Uri.https(
-      'www.googleapis.com',
-      '/youtube/v3/playlistItems',
-      params,
-    );
+    final uri = Uri.parse('$base/youtube/playlist')
+        .replace(queryParameters: params);
+    final response = await http.get(uri).timeout(const Duration(seconds: 12));
 
-    http.Response? metaResponse;
-    late http.Response itemsResponse;
-    if (pageToken == null) {
-      final playlistUri = Uri.https(
-        'www.googleapis.com',
-        '/youtube/v3/playlists',
-        {'part': 'snippet', 'id': album.playlistId, 'key': key},
-      );
-      final responses = await Future.wait([
-        http.get(playlistUri),
-        http.get(itemsUri),
-      ]);
-      metaResponse = responses[0];
-      itemsResponse = responses[1];
-    } else {
-      itemsResponse = await http.get(itemsUri);
-    }
-
-    var resolvedTitle = album.title;
-    var resolvedArtist = album.artist;
-    if (metaResponse != null && metaResponse.statusCode == 200) {
-      final playlistData =
-          jsonDecode(metaResponse.body) as Map<String, dynamic>;
-      final playlistItems = playlistData['items'] as List;
-      if (playlistItems.isNotEmpty) {
-        final snippet = playlistItems.first['snippet'];
-        resolvedTitle = snippet['title'] as String? ?? resolvedTitle;
-        resolvedArtist = snippet['channelTitle'] as String? ?? resolvedArtist;
-      }
-    }
-
-    if (itemsResponse.statusCode != 200) {
-      if (itemsResponse.statusCode == 404 ||
-          itemsResponse.statusCode == 403 ||
-          (metaResponse != null && metaResponse.statusCode == 404)) {
+    if (response.statusCode != 200) {
+      if (response.statusCode == 404 || response.statusCode == 403) {
         AvailabilityService.instance.markPlaylistUnavailable(album.playlistId);
       }
       throw Exception('Could not load the songs in this playlist.');
     }
-    final data = jsonDecode(itemsResponse.body) as Map<String, dynamic>;
-    final pageTracks = <Video>[];
-    for (final item in data['items'] as List) {
-      final track = item['snippet'];
-      final resource = track['resourceId'];
-      final videoId = resource?['videoId'];
-      final title = track['title'] as String? ?? '';
-      if (videoId is String &&
-          videoId.isNotEmpty &&
-          title != 'Deleted video' &&
-          title != 'Private video') {
-        pageTracks.add(
-          Video(
-            id: videoId,
-            title: title,
-            artist:
-                track['videoOwnerChannelTitle'] as String? ??
-                track['channelTitle'] as String? ??
-                resolvedArtist,
-          ),
-        );
-      }
-    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final resolvedTitle = (data['title'] as String?) ?? album.title;
+    final resolvedArtist = (data['artist'] as String?) ?? album.artist;
+    final pageTracks = (data['tracks'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(Video.fromJson)
+        .where((v) => v.id.isNotEmpty)
+        .toList();
     final nextToken = data['nextPageToken'] as String?;
     final existing = pageToken == null
         ? <Video>[]
@@ -469,7 +363,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
     final combined = [...existing, ...pageTracks];
     final resolvedCoverId = combined.isNotEmpty
         ? combined.first.id
-        : album.coverVideoId;
+        : (data['coverVideoId'] as String? ?? album.coverVideoId);
 
     if (mounted) {
       setState(() {
