@@ -11,6 +11,7 @@ import 'screens/player_screen.dart';
 import 'screens/profile_screen.dart';
 import 'services/artwork_color_service.dart';
 import 'services/auth_service.dart';
+import 'services/availability_service.dart';
 import 'services/favorites_service.dart';
 import 'services/liked_playlists_service.dart';
 import 'services/player_service.dart';
@@ -431,6 +432,11 @@ class _YoutifyShellState extends State<YoutifyShell> {
     }
 
     if (itemsResponse.statusCode != 200) {
+      if (itemsResponse.statusCode == 404 ||
+          itemsResponse.statusCode == 403 ||
+          (metaResponse != null && metaResponse.statusCode == 404)) {
+        AvailabilityService.instance.markPlaylistUnavailable(album.playlistId);
+      }
       throw Exception('Could not load the songs in this playlist.');
     }
     final data = jsonDecode(itemsResponse.body) as Map<String, dynamic>;
@@ -532,6 +538,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
       queue: queue,
       queueTitle: queueTitle,
     );
+    AuthService.instance.incrementPlayedCount();
     Navigator.of(context).push(PlayerScreen.route());
   }
 
@@ -738,7 +745,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
   void _openProfile() => _push(
     UserProfileScreen(
       likedCount: liked.length,
-      recentCount: recent.length,
+      recentCount: AuthService.instance.currentUser?.playedCount ?? recent.length,
       onOpenSettings: _openSettings,
       onOpenTaste: () => _push(const TasteSetupScreen()),
       bottomMiniPlayer: const _MiniPlayer(),
@@ -862,9 +869,17 @@ class HomeTab extends StatelessWidget {
     slivers: [
       SliverToBoxAdapter(child: _HomeTopBar(onProfile: onProfile)),
       AnimatedBuilder(
-        animation: LikedPlaylistsService.instance,
+        animation: Listenable.merge([
+          LikedPlaylistsService.instance,
+          AvailabilityService.instance,
+        ]),
         builder: (context, _) {
           final likedPlaylists = LikedPlaylistsService.instance.items;
+          if (likedPlaylists.isNotEmpty) {
+            AvailabilityService.instance.checkPlaylists(
+              likedPlaylists.map((a) => a.playlistId),
+            );
+          }
           final seenIds = <String>{};
           final quickAlbums = <MusicAlbum>[];
           for (final item in [...likedPlaylists, ...quickMixAlbums]) {
@@ -894,6 +909,8 @@ class HomeTab extends StatelessWidget {
                   return const _QuickTileSkeleton();
                 }
                 final album = quickAlbums[i - 1];
+                final unavailable = AvailabilityService.instance
+                    .isPlaylistUnavailable(album.playlistId);
                 return _QuickTile(
                   video: Video(
                     id: album.coverVideoId,
@@ -901,7 +918,22 @@ class HomeTab extends StatelessWidget {
                     artist: album.artist,
                   ),
                   imageUrl: album.coverUrl,
-                  onTap: () => onAlbum(album),
+                  isUnavailable: unavailable,
+                  onTap: () {
+                    if (unavailable) {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'YouTube probably removed "${album.title}" or made it private.',
+                            ),
+                          ),
+                        );
+                      return;
+                    }
+                    onAlbum(album);
+                  },
                 );
               },
             ),
@@ -1599,10 +1631,16 @@ class _LibraryTabState extends State<LibraryTab> {
     animation: Listenable.merge([
       FavoritesService.instance,
       LikedPlaylistsService.instance,
+      AvailabilityService.instance,
     ]),
     builder: (context, _) {
       final favoriteItems = FavoritesService.instance.items;
       final likedPlaylists = LikedPlaylistsService.instance.items;
+      if (likedPlaylists.isNotEmpty) {
+        AvailabilityService.instance.checkPlaylists(
+          likedPlaylists.map((a) => a.playlistId),
+        );
+      }
       return CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
@@ -1696,16 +1734,35 @@ class _LibraryTabState extends State<LibraryTab> {
                     );
                   }
                   final album = likedPlaylists[i - 1];
+                  final unavailable = AvailabilityService.instance
+                      .isPlaylistUnavailable(album.playlistId);
                   return _CoverCard(
                     video: Video(
                       id: album.coverVideoId,
                       title: album.title,
                       artist: album.artist,
                     ),
-                    subtitle: 'Playlist · ${album.artist}',
+                    subtitle: unavailable
+                        ? 'Unavailable on YouTube'
+                        : 'Playlist · ${album.artist}',
                     imageUrl: album.coverUrl,
                     showLike: false,
-                    onTap: () => widget.onAlbum(album),
+                    isUnavailable: unavailable,
+                    onTap: () {
+                      if (unavailable) {
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'YouTube probably removed "${album.title}" or made it private.',
+                              ),
+                            ),
+                          );
+                        return;
+                      }
+                      widget.onAlbum(album);
+                    },
                   );
                 },
               ),
@@ -1735,15 +1792,34 @@ class _LibraryTabState extends State<LibraryTab> {
                       );
                     }
                     final album = likedPlaylists[i - 1];
+                    final unavailable = AvailabilityService.instance
+                        .isPlaylistUnavailable(album.playlistId);
                     return _LibraryRow(
                       title: album.title,
-                      subtitle: 'Playlist · ${album.artist}',
+                      subtitle: unavailable
+                          ? 'Unavailable on YouTube'
+                          : 'Playlist · ${album.artist}',
                       video: Video(
                         id: album.coverVideoId,
                         title: album.title,
                         artist: album.artist,
                       ),
-                      onTap: () => widget.onAlbum(album),
+                      isUnavailable: unavailable,
+                      onTap: () {
+                        if (unavailable) {
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'YouTube probably removed "${album.title}" or made it private.',
+                                ),
+                              ),
+                            );
+                          return;
+                        }
+                        widget.onAlbum(album);
+                      },
                     );
                   },
                   childCount:
@@ -1849,6 +1925,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
     _videos = List<Video>.from(widget.videos);
     _nextPageToken = widget.initialNextPageToken;
     _scrollController.addListener(_onScroll);
+    if (_title == 'Liked Songs' && _videos.isNotEmpty) {
+      AvailabilityService.instance.checkVideos(_videos.map((v) => v.id));
+    }
     if (_videos.isEmpty && widget.onLoadPage != null) {
       _fetchPage(null, isInitial: true);
     }
@@ -2119,16 +2198,38 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 delegate: SliverChildBuilderDelegate((context, index) {
                   if (index < _videos.length) {
                     final video = _videos[index];
-                    return _TrackRow(
-                      index: index,
-                      video: video,
-                      showLike: _title != 'Liked Songs',
-                      onTap: () => widget.onPlay(
-                        video,
-                        queue: _videos,
-                        queueTitle: _title,
-                      ),
-                      onMore: () => widget.onMore(video),
+                    return AnimatedBuilder(
+                      animation: AvailabilityService.instance,
+                      builder: (context, _) {
+                        final unavailable = AvailabilityService.instance
+                            .isVideoUnavailable(video.id);
+                        return _TrackRow(
+                          index: index,
+                          video: video,
+                          showLike: _title != 'Liked Songs',
+                          isUnavailable: unavailable,
+                          onTap: () {
+                            if (unavailable) {
+                              ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'YouTube probably removed "${video.title}" or made it unavailable.',
+                                    ),
+                                  ),
+                                );
+                              return;
+                            }
+                            widget.onPlay(
+                              video,
+                              queue: _videos,
+                              queueTitle: _title,
+                            );
+                          },
+                          onMore: () => widget.onMore(video),
+                        );
+                      },
                     );
                   }
                   return const _TrackSkeletonRow();
@@ -2191,7 +2292,7 @@ class SettingsScreen extends StatelessWidget {
             MaterialPageRoute<void>(
               builder: (_) => UserProfileScreen(
                 likedCount: FavoritesService.instance.ids.length,
-                recentCount: 0,
+                recentCount: AuthService.instance.currentUser?.playedCount ?? 0,
                 onOpenSettings: () => Navigator.pop(context),
                 onOpenTaste: () => Navigator.push(
                   context,
@@ -2813,14 +2914,18 @@ class _CoverCard extends StatelessWidget {
     this.subtitle,
     this.imageUrl,
     this.showLike = true,
+    this.isUnavailable = false,
   });
   final Video video;
   final VoidCallback onTap;
   final String? subtitle;
   final String? imageUrl;
   final bool showLike;
+  final bool isUnavailable;
   @override
-  Widget build(BuildContext context) => InkWell(
+  Widget build(BuildContext context) => Opacity(
+    opacity: isUnavailable ? 0.45 : 1.0,
+    child: InkWell(
     onTap: onTap,
     borderRadius: BorderRadius.circular(7),
     child: Padding(
@@ -2877,16 +2982,25 @@ class _CoverCard extends StatelessWidget {
         ],
       ),
     ),
+    ),
   );
 }
 
 class _QuickTile extends StatelessWidget {
-  const _QuickTile({required this.video, required this.onTap, this.imageUrl});
+  const _QuickTile({
+    required this.video,
+    required this.onTap,
+    this.imageUrl,
+    this.isUnavailable = false,
+  });
   final Video video;
   final VoidCallback onTap;
   final String? imageUrl;
+  final bool isUnavailable;
   @override
-  Widget build(BuildContext context) => InkWell(
+  Widget build(BuildContext context) => Opacity(
+    opacity: isUnavailable ? 0.45 : 1.0,
+    child: InkWell(
     onTap: onTap,
     borderRadius: BorderRadius.circular(5),
     child: ClipRRect(
@@ -2915,6 +3029,7 @@ class _QuickTile extends StatelessWidget {
           ],
         ),
       ),
+    ),
     ),
   );
 }
@@ -3049,6 +3164,7 @@ class _LibraryRow extends StatelessWidget {
     this.icon,
     this.color,
     this.onTap,
+    this.isUnavailable = false,
   });
   final String title;
   final String subtitle;
@@ -3056,8 +3172,11 @@ class _LibraryRow extends StatelessWidget {
   final IconData? icon;
   final Color? color;
   final VoidCallback? onTap;
+  final bool isUnavailable;
   @override
-  Widget build(BuildContext context) => ListTile(
+  Widget build(BuildContext context) => Opacity(
+    opacity: isUnavailable ? 0.45 : 1.0,
+    child: ListTile(
     onTap: onTap,
     contentPadding: const EdgeInsets.symmetric(vertical: 1),
     leading: video != null
@@ -3091,6 +3210,7 @@ class _LibraryRow extends StatelessWidget {
       style: const TextStyle(fontSize: 10, color: muted),
     ),
     trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
+  ),
   );
 }
 
@@ -3101,12 +3221,14 @@ class _TrackRow extends StatelessWidget {
     required this.onTap,
     required this.onMore,
     this.showLike = true,
+    this.isUnavailable = false,
   });
   final int index;
   final Video video;
   final VoidCallback onTap;
   final VoidCallback onMore;
   final bool showLike;
+  final bool isUnavailable;
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: PlayerService.instance,
@@ -3114,6 +3236,73 @@ class _TrackRow extends StatelessWidget {
       final player = PlayerService.instance;
       final isCurrent = player.currentVideo?.id == video.id;
       final isPlaying = isCurrent && player.isPlaying;
+      final row = ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: 2,
+        ),
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ProgressiveArtwork(
+                  url: video.resolvedArtworkUrl,
+                  width: 48,
+                  height: 48,
+                  loadHd: false,
+                  fallbackIconSize: 20,
+                ),
+                if (isCurrent)
+                  Container(
+                    color: const Color(0x88000000),
+                    alignment: Alignment.center,
+                    child: PlayingBarsIcon(
+                      playing: isPlaying,
+                      color: green,
+                      size: 20,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        title: Text(
+          video.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
+            color: isCurrent ? green : null,
+          ),
+        ),
+        subtitle: Text(
+          isUnavailable ? 'Unavailable on YouTube' : video.artist,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: muted, fontSize: 11),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (showLike) _LikeButton(video: video, size: 20),
+            IconButton(
+              onPressed: onMore,
+              icon: const Icon(Icons.more_vert, size: 20, color: muted),
+            ),
+          ],
+        ),
+      );
+
+      if (isUnavailable) {
+        return Opacity(opacity: 0.45, child: row);
+      }
+
       return _SwipeToQueueTile(
         onQueue: () {
           PlayerService.instance.addToQueue(video);
@@ -3126,68 +3315,7 @@ class _TrackRow extends StatelessWidget {
               ),
             );
         },
-        child: ListTile(
-          onTap: onTap,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 18,
-            vertical: 2,
-          ),
-          leading: ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ProgressiveArtwork(
-                    url: video.resolvedArtworkUrl,
-                    width: 48,
-                    height: 48,
-                    loadHd: false,
-                    fallbackIconSize: 20,
-                  ),
-                  if (isCurrent)
-                    Container(
-                      color: const Color(0x88000000),
-                      alignment: Alignment.center,
-                      child: PlayingBarsIcon(
-                        playing: isPlaying,
-                        color: green,
-                        size: 20,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          title: Text(
-            video.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
-              color: isCurrent ? green : null,
-            ),
-          ),
-          subtitle: Text(
-            video.artist,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: muted, fontSize: 11),
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (showLike) _LikeButton(video: video, size: 20),
-              IconButton(
-                onPressed: onMore,
-                icon: const Icon(Icons.more_vert, size: 20, color: muted),
-              ),
-            ],
-          ),
-        ),
+        child: row,
       );
     },
   );

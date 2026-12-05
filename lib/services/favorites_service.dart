@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,13 +23,7 @@ class FavoritesService extends ChangeNotifier {
 
   bool isFavorite(String videoId) => _items.any((v) => v.id == videoId);
 
-  String get _baseUrl {
-    final configured = dotenv.env['AUTH_API_URL']?.trim();
-    if (configured != null && configured.isNotEmpty) {
-      return configured.replaceAll(RegExp(r'/$'), '');
-    }
-    return 'https://youtify-server.vercel.app';
-  }
+  String get _baseUrl => AuthService.instance.apiBaseUrl;
 
   Future<void> init() async {
     await _loadLocal();

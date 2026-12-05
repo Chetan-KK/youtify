@@ -30,7 +30,17 @@ class AuthService extends ChangeNotifier {
   bool get isAuthenticated => _currentUser != null && _token != null;
   bool get isLoadingProfile => _loadingProfile;
 
+  String get apiBaseUrl => _baseUrl;
+
   String get _baseUrl {
+    final mode = dotenv.env['APP_MODE']?.trim().toLowerCase();
+    if (mode == 'dev') {
+      final devUrl = dotenv.env['DEV_API_URL']?.trim();
+      if (devUrl != null && devUrl.isNotEmpty) {
+        return devUrl.replaceAll(RegExp(r'/$'), '');
+      }
+      return 'http://127.0.0.1:4000';
+    }
     final configured = dotenv.env['AUTH_API_URL']?.trim();
     if (configured != null && configured.isNotEmpty) {
       return configured.replaceAll(RegExp(r'/$'), '');
@@ -225,6 +235,21 @@ class AuthService extends ChangeNotifier {
     );
     return (data['message'] as String?) ??
         'Thank you! Your feedback has been sent.';
+  }
+
+  Future<void> incrementPlayedCount() async {
+    final user = _currentUser;
+    if (user == null || _token == null) return;
+    _currentUser = user.copyWith(playedCount: user.playedCount + 1);
+    notifyListeners();
+    try {
+      final data = await _request('POST', '/auth/played', auth: true);
+      final serverCount = (data['playedCount'] as num?)?.toInt();
+      if (serverCount != null && _currentUser != null) {
+        _currentUser = _currentUser!.copyWith(playedCount: serverCount);
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   Future<void> logout() async {
