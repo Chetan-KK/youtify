@@ -17,6 +17,7 @@ import 'services/favorites_service.dart';
 import 'services/liked_playlists_service.dart';
 import 'services/player_service.dart';
 import 'services/recent_searches_service.dart';
+import 'services/update_service.dart';
 import 'services/user_playlists_service.dart';
 import 'widgets/playlist_sheets.dart';
 import 'widgets/progressive_artwork.dart';
@@ -236,6 +237,18 @@ class _YoutifyShellState extends State<YoutifyShell> {
   bool loadingCatalog = false;
 
   Set<String> get liked => FavoritesService.instance.ids;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkForAppUpdate();
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    final update = await UpdateService.instance.checkForUpdate();
+    if (!mounted || update == null) return;
+    await showAppUpdateDialog(context, update);
+  }
 
   Future<void> searchVideos(String value) async {
     final search = value.trim();
@@ -1051,6 +1064,100 @@ class _HomeTopBar extends StatefulWidget {
   State<_HomeTopBar> createState() => _HomeTopBarState();
 }
 
+Future<void> showAppUpdateDialog(BuildContext context, AppUpdateInfo update) {
+  return showDialog<void>(
+    context: context,
+    useRootNavigator: true,
+    builder: (ctx) => Dialog(
+      backgroundColor: const Color(0xff1c1c1c),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.asset(
+                'assets/logo.png',
+                width: 56,
+                height: 56,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Update available',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text.rich(
+              TextSpan(
+                style: const TextStyle(color: muted, fontSize: 13),
+                children: [
+                  const TextSpan(text: 'New version: '),
+                  TextSpan(
+                    text: update.displayTag,
+                    style: const TextStyle(
+                      color: green,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Current: ${UpdateService.displayVersion}',
+              style: const TextStyle(color: Colors.white38, fontSize: 11.5),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: green,
+                  foregroundColor: black,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  launchUrl(
+                    Uri.parse(update.apkDownloadUrl ?? update.releaseUrl),
+                    mode: LaunchMode.externalApplication,
+                  );
+                },
+                child: const Text(
+                  'Update now',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text(
+                'Not now',
+                style: TextStyle(
+                  color: muted,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _HomeTopBarState extends State<_HomeTopBar> {
   String selected = 'All';
 
@@ -1103,6 +1210,37 @@ class _HomeTopBarState extends State<_HomeTopBar> {
                   .toList(),
             ),
           ),
+        ),
+        AnimatedBuilder(
+          animation: UpdateService.instance,
+          builder: (context, _) {
+            final update = UpdateService.instance.availableUpdate;
+            if (update == null) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Tooltip(
+                message: 'Update available',
+                child: InkWell(
+                  onTap: () => showAppUpdateDialog(context, update),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: const Color(0x221ed760),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: green.withValues(alpha: 0.5)),
+                    ),
+                    child: const Icon(
+                      Icons.download_rounded,
+                      size: 18,
+                      color: green,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ],
     ),
@@ -2610,77 +2748,146 @@ class SettingsScreen extends StatelessWidget {
       ),
     ),
     bottomNavigationBar: const _MiniPlayer(),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
-      children: [
-        ListTile(
-          contentPadding: const EdgeInsets.symmetric(vertical: 8),
-          leading: const CircleAvatar(
-            backgroundColor: Color(0xff444444),
-            child: Icon(Icons.person),
-          ),
-          title: const Text(
-            'Your profile',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          subtitle: const Text(
-            'View your Youtify profile',
-            style: TextStyle(color: muted),
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => UserProfileScreen(
-                likedCount: FavoritesService.instance.ids.length,
-                recentCount: AuthService.instance.currentUser?.playedCount ?? 0,
-                onOpenSettings: () => Navigator.pop(context),
-                onOpenTaste: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => const TasteSetupScreen(),
+    body: AnimatedBuilder(
+      animation: UpdateService.instance,
+      builder: (context, _) {
+        final update = UpdateService.instance.availableUpdate;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+          children: [
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(vertical: 8),
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xff444444),
+                child: Icon(Icons.person),
+              ),
+              title: const Text(
+                'Your profile',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text(
+                'View your Youtify profile',
+                style: TextStyle(color: muted),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => UserProfileScreen(
+                    likedCount: FavoritesService.instance.ids.length,
+                    recentCount:
+                        AuthService.instance.currentUser?.playedCount ?? 0,
+                    onOpenSettings: () => Navigator.pop(context),
+                    onOpenTaste: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const TasteSetupScreen(),
+                      ),
+                    ),
+                    bottomMiniPlayer: const _MiniPlayer(),
                   ),
                 ),
-                bottomMiniPlayer: const _MiniPlayer(),
               ),
             ),
-          ),
-        ),
-        const Divider(color: Color(0xff333333)),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.feedback_outlined, color: green),
-          title: const Text(
-            'Send Feedback',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-          ),
-          subtitle: const Text(
-            'Report a bug or suggest a feature',
-            style: TextStyle(color: muted, fontSize: 12),
-          ),
-          trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(builder: (_) => const FeedbackScreen()),
-          ),
-        ),
-        const Divider(color: Color(0xff333333)),
-        ...options.map(
-          (title) => ListTile(
-            enabled: false,
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              title,
-              style: const TextStyle(fontSize: 14, color: Colors.white38),
+            const Divider(color: Color(0xff333333)),
+            if (update != null) ...[
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.system_update_outlined, color: green),
+                title: const Text(
+                  'Update Available',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: green,
+                  ),
+                ),
+                subtitle: Text(
+                  'New version: ${update.displayTag}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: muted, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.download, color: green, size: 20),
+                onTap: () => showAppUpdateDialog(context, update),
+              ),
+              const Divider(color: Color(0xff333333)),
+            ],
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.feedback_outlined, color: green),
+              title: const Text(
+                'Send Feedback',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text(
+                'Report a bug or suggest a feature',
+                style: TextStyle(color: muted, fontSize: 12),
+              ),
+              trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const FeedbackScreen()),
+              ),
             ),
-            trailing: const Text(
-              'Soon',
-              style: TextStyle(fontSize: 11, color: Colors.white24),
+            const Divider(color: Color(0xff333333)),
+            ...options.map(
+              (title) => ListTile(
+                enabled: false,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  title,
+                  style: const TextStyle(fontSize: 14, color: Colors.white38),
+                ),
+                trailing: const Text(
+                  'Soon',
+                  style: TextStyle(fontSize: 11, color: Colors.white24),
+                ),
+                onTap: null,
+              ),
             ),
-            onTap: null,
-          ),
-        ),
-      ],
+            const SizedBox(height: 24),
+            Center(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final found = await UpdateService.instance.checkForUpdate(
+                    force: true,
+                  );
+                  if (!context.mounted) return;
+                  if (found == null) {
+                    messenger
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'You are on the latest version (${UpdateService.displayVersion})',
+                          ),
+                        ),
+                      );
+                  } else {
+                    await showAppUpdateDialog(context, found);
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    UpdateService.instance.isChecking
+                        ? 'Youtify ${UpdateService.displayVersion} • Checking for updates...'
+                        : 'Youtify ${UpdateService.displayVersion}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11, color: Colors.white38),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     ),
   );
 }

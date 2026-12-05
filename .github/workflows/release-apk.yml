@@ -43,6 +43,13 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Get version from pubspec.yaml
+        id: version
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | cut -d ' ' -f 2 | tr -d '\r')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Version: $VERSION"
+
       - name: Build optimized split release APKs
         run: |
           flutter build apk \
@@ -50,14 +57,9 @@ jobs:
             --split-per-abi \
             --obfuscate \
             --split-debug-info=build/debug-info \
-            --android-skip-build-dependency-validation
-
-      - name: Get version from pubspec.yaml
-        id: version
-        run: |
-          VERSION=$(grep '^version:' pubspec.yaml | cut -d ' ' -f 2 | tr -d '\r')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Version: $VERSION"
+            --android-skip-build-dependency-validation \
+            --dart-define=APP_VERSION=${{ steps.version.outputs.version }} \
+            --dart-define=APP_BUILD=${{ github.run_number }}
 
       - name: Create Release and Upload Optimized APKs
         uses: softprops/action-gh-release@v2
