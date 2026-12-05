@@ -1038,7 +1038,7 @@ class HomeTab extends StatelessWidget {
         )
       else
         SliverPadding(
-          padding: const EdgeInsets.only(bottom: 132),
+          padding: const EdgeInsets.only(bottom: 180),
           sliver: SliverList.builder(
             itemCount: videos.length,
             itemBuilder: (context, i) {
@@ -1320,6 +1320,7 @@ class SearchTab extends StatefulWidget {
 
 class _SearchTabState extends State<SearchTab> {
   final FocusNode _focusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
   bool _focused = false;
 
   @override
@@ -1330,6 +1331,7 @@ class _SearchTabState extends State<SearchTab> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _focusNode
       ..removeListener(_handleFocusChange)
       ..dispose();
@@ -1352,6 +1354,7 @@ class _SearchTabState extends State<SearchTab> {
 
   @override
   Widget build(BuildContext context) => CustomScrollView(
+    controller: _scrollController,
     slivers: [
       SliverToBoxAdapter(
         child: AnimatedSize(
@@ -1494,7 +1497,7 @@ class _SearchTabState extends State<SearchTab> {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.only(top: 6, bottom: 28),
+            padding: const EdgeInsets.only(top: 6, bottom: 180),
             sliver: SliverList.builder(
               itemCount: widget.videos.length,
               itemBuilder: (context, i) {
@@ -1578,7 +1581,7 @@ class _SearchTabState extends State<SearchTab> {
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.only(bottom: 28),
+                  padding: const EdgeInsets.only(bottom: 180),
                   sliver: SliverList.builder(
                     itemCount: recents.length,
                     itemBuilder: (context, i) {
@@ -1670,7 +1673,7 @@ class _SearchTabState extends State<SearchTab> {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           sliver: SliverGrid.count(
             crossAxisCount: 2,
             mainAxisSpacing: 12,
@@ -1678,34 +1681,44 @@ class _SearchTabState extends State<SearchTab> {
             childAspectRatio: 1.75,
             children: SearchTab.genres
                 .map(
-                  (genre) => InkWell(
-                    onTap: () => widget.onSearch('${genre.$1} music video'),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: genre.$2,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Stack(
-                        children: [
-                          Text(
-                            genre.$1,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
+                  (genre) => Ink(
+                    decoration: BoxDecoration(
+                      color: genre.$2,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: InkWell(
+                      onTap: () {
+                        final q = '${genre.$1} music';
+                        widget.controller.text = q;
+                        _focusNode.unfocus();
+                        if (_scrollController.hasClients) {
+                          _scrollController.jumpTo(0);
+                        }
+                        widget.onSearch(q);
+                      },
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Stack(
+                          children: [
+                            Text(
+                              genre.$1,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          const Positioned(
-                            right: -12,
-                            bottom: -17,
-                            child: Icon(
-                              Icons.album,
-                              size: 67,
-                              color: Color(0x55777777),
+                            const Positioned(
+                              right: -12,
+                              bottom: -17,
+                              child: Icon(
+                                Icons.album,
+                                size: 67,
+                                color: Color(0x55777777),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1720,7 +1733,7 @@ class _SearchTabState extends State<SearchTab> {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.only(bottom: 132),
+          padding: const EdgeInsets.only(bottom: 180),
           sliver: SliverList.builder(
             itemCount: widget.videos.length,
             itemBuilder: (context, i) {
@@ -1951,7 +1964,7 @@ class _LibraryTabState extends State<LibraryTab> {
           ),
           if (grid)
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 5, 16, 132),
+              padding: const EdgeInsets.fromLTRB(16, 5, 16, 180),
               sliver: SliverGrid.builder(
                 itemCount: loadingLibrary ? 4 : totalLibraryItems,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -2028,7 +2041,7 @@ class _LibraryTabState extends State<LibraryTab> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 132),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 180),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (context, i) {
@@ -2403,319 +2416,342 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 : null);
         _ensureBgColor(effectiveCoverUrl);
         return Scaffold(
+          backgroundColor: black,
           extendBody: true,
-          body: AnimatedContainer(
-            duration: const Duration(milliseconds: 450),
-            curve: Curves.easeOut,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [_bgColor, black],
-                stops: const [0, .48],
+          body: Stack(
+            children: [
+              AnimatedBuilder(
+                animation: _scrollController,
+                builder: (context, _) {
+                  final offset = _scrollController.hasClients
+                      ? _scrollController.offset
+                      : 0.0;
+                  final baseHeight = MediaQuery.sizeOf(context).height * 0.52;
+                  final top = offset < 0 ? 0.0 : -offset;
+                  final height = offset < 0 ? baseHeight - offset : baseHeight;
+                  return Positioned(
+                    top: top,
+                    left: 0,
+                    right: 0,
+                    height: height,
+                    child: IgnorePointer(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 450),
+                        curve: Curves.easeOut,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [_bgColor, black],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: CustomScrollView(
-                controller: _scrollController,
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            onPressed: () => Navigator.pop(context),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                            alignment: Alignment.centerLeft,
-                            icon: const Icon(Icons.arrow_back),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            onPressed: () {
-                              if (liveUserPlaylist != null) {
-                                showPlaylistSettingsSheet(
-                                  context,
-                                  liveUserPlaylist,
-                                );
-                              } else {
-                                _showCollectionOptionsSheet(
-                                  context,
-                                  currentAlbum,
-                                );
-                              }
-                            },
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                            alignment: Alignment.centerRight,
-                            icon: const Icon(Icons.more_horiz),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Center(
-                            child: _AlbumArt(
-                              video: _coverVideoId != null
-                                  ? Video(
-                                      id: _coverVideoId!,
-                                      title: _title,
-                                      artist: '',
-                                    )
-                                  : (_videos.isEmpty ? null : _videos.first),
-                              imageUrl: widget.coverUrl,
-                              size: 220,
-                              radius: 4,
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-                          Text(
-                            _title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -.4,
-                            ),
-                          ),
-                          if (liveUserPlaylist != null &&
-                              liveUserPlaylist.isPublic) ...[
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                CircleAvatar(
-                                  radius: 12,
-                                  backgroundColor: green,
-                                  child: Text(
-                                    AuthService
-                                            .instance
-                                            .currentUser
-                                            ?.initials ??
-                                        'U',
-                                    style: const TextStyle(
-                                      color: Colors.black,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 10,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  AuthService.instance.currentUser?.name ??
-                                      'User',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                          const SizedBox(height: 8),
-                          if (liveUserPlaylist != null)
-                            Row(
-                              children: [
-                                Icon(
-                                  liveUserPlaylist.isPublic
-                                      ? Icons.public
-                                      : Icons.lock_outline,
-                                  size: 14,
-                                  color: muted,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  _subtitle ?? '',
-                                  style: const TextStyle(
-                                    color: muted,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            )
-                          else
-                            Text(
-                              _subtitle ?? 'A collection of music videos picked for you.',
-                              style: const TextStyle(
-                                color: muted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              if (showPlaylistLike)
-                                AnimatedBuilder(
-                                  animation: LikedPlaylistsService.instance,
-                                  builder: (context, _) {
-                                    final isLiked = LikedPlaylistsService
-                                        .instance
-                                        .isLiked(currentAlbum.playlistId);
-                                    return IconButton(
-                                      onPressed: () => LikedPlaylistsService
-                                          .instance
-                                          .toggle(currentAlbum),
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(
-                                        minWidth: 36,
-                                        minHeight: 36,
-                                      ),
-                                      alignment: Alignment.centerLeft,
-                                      icon: Icon(
-                                        isLiked
-                                            ? Icons.favorite
-                                            : Icons.favorite_border,
-                                        color: isLiked ? green : muted,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              IconButton(
-                                onPressed: () {},
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
-                                ),
-                                alignment: showPlaylistLike
-                                    ? Alignment.center
-                                    : Alignment.centerLeft,
-                                icon: const Icon(
-                                  Icons.share_outlined,
-                                  color: muted,
-                                ),
-                              ),
-                              const Spacer(),
-                              IconButton(
-                                onPressed: _videos.isEmpty
-                                    ? null
-                                    : () {
-                                        final shuffled = List<Video>.from(
-                                          _videos,
-                                        )..shuffle();
-                                        widget.onPlay(
-                                          shuffled.first,
-                                          queue: shuffled,
-                                          queueTitle: _title,
-                                        );
-                                      },
-                                icon: Icon(
-                                  Icons.shuffle,
-                                  color: _videos.isEmpty
-                                      ? muted.withValues(alpha: 0.4)
-                                      : muted,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              IconButton.filled(
-                                onPressed: _videos.isEmpty
-                                    ? null
-                                    : () => widget.onPlay(
-                                        _videos.first,
-                                        queue: _videos,
-                                        queueTitle: _title,
-                                      ),
-                                style: IconButton.styleFrom(
-                                  backgroundColor: green,
-                                  foregroundColor: black,
-                                  fixedSize: const Size(52, 52),
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                                icon: const Icon(Icons.play_arrow, size: 30),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (_loadError != null)
+              SafeArea(
+                bottom: false,
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  slivers: [
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                        padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
                         child: Row(
                           children: [
-                            Expanded(
-                              child: Text(
-                                _loadError!,
-                                style: const TextStyle(
-                                  color: Colors.orangeAccent,
-                                  fontSize: 12,
-                                ),
+                            IconButton(
+                              onPressed: () => Navigator.pop(context),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
                               ),
+                              alignment: Alignment.centerLeft,
+                              icon: const Icon(Icons.arrow_back),
                             ),
-                            if (widget.onLoadPage != null)
-                              TextButton(
-                                onPressed: () => _fetchPage(
-                                  _videos.isEmpty ? null : _nextPageToken,
-                                  isInitial: _videos.isEmpty,
-                                ),
-                                child: const Text('Retry'),
+                            const Spacer(),
+                            IconButton(
+                              onPressed: () {
+                                if (liveUserPlaylist != null) {
+                                  showPlaylistSettingsSheet(
+                                    context,
+                                    liveUserPlaylist,
+                                  );
+                                } else {
+                                  _showCollectionOptionsSheet(
+                                    context,
+                                    currentAlbum,
+                                  );
+                                }
+                              },
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
                               ),
+                              alignment: Alignment.centerRight,
+                              icon: const Icon(Icons.more_horiz),
+                            ),
                           ],
                         ),
                       ),
                     ),
-                  SliverList(
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      if (index < _videos.length) {
-                        final video = _videos[index];
-                        return AnimatedBuilder(
-                          animation: AvailabilityService.instance,
-                          builder: (context, _) {
-                            final unavailable = AvailabilityService.instance
-                                .isVideoUnavailable(video.id);
-                            return _TrackRow(
-                              index: index,
-                              video: video,
-                              showLike: _title != 'Liked Songs',
-                              isUnavailable: unavailable,
-                              onTap: () {
-                                if (unavailable) {
-                                  ScaffoldMessenger.of(context)
-                                    ..hideCurrentSnackBar()
-                                    ..showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'YouTube probably removed "${video.title}" or made it unavailable.',
-                                        ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Center(
+                              child: _AlbumArt(
+                                video: _coverVideoId != null
+                                    ? Video(
+                                        id: _coverVideoId!,
+                                        title: _title,
+                                        artist: '',
+                                      )
+                                    : (_videos.isEmpty ? null : _videos.first),
+                                imageUrl: widget.coverUrl,
+                                size: 220,
+                                radius: 4,
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            Text(
+                              _title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -.4,
+                              ),
+                            ),
+                            if (liveUserPlaylist != null &&
+                                liveUserPlaylist.isPublic) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 12,
+                                    backgroundColor: green,
+                                    child: Text(
+                                      AuthService
+                                              .instance
+                                              .currentUser
+                                              ?.initials ??
+                                          'U',
+                                      style: const TextStyle(
+                                        color: Colors.black,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 10,
                                       ),
-                                    );
-                                  return;
-                                }
-                                widget.onPlay(
-                                  video,
-                                  queue: _videos,
-                                  queueTitle: _title,
-                                );
-                              },
-                              onMore: () => widget.onMore(video),
-                            );
-                          },
-                        );
-                      }
-                      return const _TrackSkeletonRow();
-                    }, childCount: _videos.length + skeletonCount),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 132)),
-                ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    AuthService.instance.currentUser?.name ??
+                                        'User',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            if (liveUserPlaylist != null)
+                              Row(
+                                children: [
+                                  Icon(
+                                    liveUserPlaylist.isPublic
+                                        ? Icons.public
+                                        : Icons.lock_outline,
+                                    size: 14,
+                                    color: muted,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    _subtitle ?? '',
+                                    style: const TextStyle(
+                                      color: muted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            else
+                              Text(
+                                _subtitle ?? 'A collection of music videos picked for you.',
+                                style: const TextStyle(
+                                  color: muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                if (showPlaylistLike)
+                                  AnimatedBuilder(
+                                    animation: LikedPlaylistsService.instance,
+                                    builder: (context, _) {
+                                      final isLiked = LikedPlaylistsService
+                                          .instance
+                                          .isLiked(currentAlbum.playlistId);
+                                      return IconButton(
+                                        onPressed: () => LikedPlaylistsService
+                                            .instance
+                                            .toggle(currentAlbum),
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 36,
+                                          minHeight: 36,
+                                        ),
+                                        alignment: Alignment.centerLeft,
+                                        icon: Icon(
+                                          isLiked
+                                              ? Icons.favorite
+                                              : Icons.favorite_border,
+                                          color: isLiked ? green : muted,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                IconButton(
+                                  onPressed: () {},
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 36,
+                                    minHeight: 36,
+                                  ),
+                                  alignment: showPlaylistLike
+                                      ? Alignment.center
+                                      : Alignment.centerLeft,
+                                  icon: const Icon(
+                                    Icons.share_outlined,
+                                    color: muted,
+                                  ),
+                                ),
+                                const Spacer(),
+                                IconButton(
+                                  onPressed: _videos.isEmpty
+                                      ? null
+                                      : () {
+                                          final shuffled = List<Video>.from(
+                                            _videos,
+                                          )..shuffle();
+                                          widget.onPlay(
+                                            shuffled.first,
+                                            queue: shuffled,
+                                            queueTitle: _title,
+                                          );
+                                        },
+                                  icon: Icon(
+                                    Icons.shuffle,
+                                    color: _videos.isEmpty
+                                        ? muted.withValues(alpha: 0.4)
+                                        : muted,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                IconButton.filled(
+                                  onPressed: _videos.isEmpty
+                                      ? null
+                                      : () => widget.onPlay(
+                                          _videos.first,
+                                          queue: _videos,
+                                          queueTitle: _title,
+                                        ),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: green,
+                                    foregroundColor: black,
+                                    fixedSize: const Size(52, 52),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  icon: const Icon(Icons.play_arrow, size: 30),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_loadError != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _loadError!,
+                                  style: const TextStyle(
+                                    color: Colors.orangeAccent,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              if (widget.onLoadPage != null)
+                                TextButton(
+                                  onPressed: () => _fetchPage(
+                                    _videos.isEmpty ? null : _nextPageToken,
+                                    isInitial: _videos.isEmpty,
+                                  ),
+                                  child: const Text('Retry'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        if (index < _videos.length) {
+                          final video = _videos[index];
+                          return AnimatedBuilder(
+                            animation: AvailabilityService.instance,
+                            builder: (context, _) {
+                              final unavailable = AvailabilityService.instance
+                                  .isVideoUnavailable(video.id);
+                              return _TrackRow(
+                                index: index,
+                                video: video,
+                                showLike: _title != 'Liked Songs',
+                                isUnavailable: unavailable,
+                                onTap: () {
+                                  if (unavailable) {
+                                    ScaffoldMessenger.of(context)
+                                      ..hideCurrentSnackBar()
+                                      ..showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'YouTube probably removed "${video.title}" or made it unavailable.',
+                                          ),
+                                        ),
+                                      );
+                                    return;
+                                  }
+                                  widget.onPlay(
+                                    video,
+                                    queue: _videos,
+                                    queueTitle: _title,
+                                  );
+                                },
+                                onMore: () => widget.onMore(video),
+                              );
+                            },
+                          );
+                        }
+                        return const _TrackSkeletonRow();
+                      }, childCount: _videos.length + skeletonCount),
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 180)),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
         );
       },
@@ -2753,7 +2789,7 @@ class SettingsScreen extends StatelessWidget {
       builder: (context, _) {
         final update = UpdateService.instance.availableUpdate;
         return ListView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 120),
           children: [
             ListTile(
               contentPadding: const EdgeInsets.symmetric(vertical: 8),
@@ -4041,7 +4077,9 @@ class _SwipeToQueueTileState extends State<_SwipeToQueueTile>
             ),
           Transform.translate(
             offset: Offset(_dragX, 0),
-            child: ColoredBox(color: black, child: widget.child),
+            child: _dragX < 0
+                ? ColoredBox(color: black, child: widget.child)
+                : widget.child,
           ),
         ],
       ),
