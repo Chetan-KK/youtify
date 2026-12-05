@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -216,6 +217,11 @@ class YoutifyShell extends StatefulWidget {
 
 class _YoutifyShellState extends State<YoutifyShell> {
   final _navKeys = List.generate(3, (_) => GlobalKey<NavigatorState>());
+  final _tabBackGuard = _TabBackGuard();
+  late final _tabNavObservers = List.generate(
+    3,
+    (_) => _TabRouteObserver(_tabBackGuard),
+  );
   final searchController = TextEditingController();
   List<Video> videos = demoVideos;
   List<MusicAlbum> albums = demoAlbums;
@@ -571,8 +577,16 @@ class _YoutifyShellState extends State<YoutifyShell> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // False while the player or a sheet covers the shell on the root navigator.
+    _tabBackGuard.shellIsCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+  }
+
+  @override
   void dispose() {
     searchController.dispose();
+    _tabBackGuard.dispose();
     super.dispose();
   }
 
@@ -655,6 +669,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
                     for (var i = 0; i < pages.length; i++)
                       Navigator(
                         key: _navKeys[i],
+                        observers: [_tabNavObservers[i]],
                         onGenerateRoute: (_) =>
                             MaterialPageRoute<void>(builder: (_) => pages[i]),
                       ),
@@ -686,6 +701,60 @@ class _YoutifyShellState extends State<YoutifyShell> {
       bottomMiniPlayer: const _MiniPlayer(),
     ),
   );
+}
+
+/// Keeps tab routes from claiming Android predictive-back gestures while
+/// something (player, bottom sheet) covers the shell on the root navigator.
+///
+/// A route's `isCurrent` is scoped to its own navigator, so a page in a tab's
+/// nested navigator still thinks it is on top when the player is pushed on the
+/// root navigator. It would then take the back gesture and pop itself behind
+/// the player. Registering this entry on each tab route makes its
+/// `popGestureEnabled` false while the shell is covered, so the gesture falls
+/// through to the root navigator and closes the covering route instead.
+class _TabBackGuard extends PopEntry<Object?> {
+  final _canPop = ValueNotifier<bool>(true);
+
+  set shellIsCurrent(bool value) => _canPop.value = value;
+
+  @override
+  ValueListenable<bool> get canPopNotifier => _canPop;
+
+  @override
+  void onPopInvokedWithResult(bool didPop, Object? result) {}
+
+  void dispose() => _canPop.dispose();
+}
+
+class _TabRouteObserver extends NavigatorObserver {
+  _TabRouteObserver(this.guard);
+  final _TabBackGuard guard;
+
+  void _attach(Route<dynamic>? route) {
+    if (route is ModalRoute) route.registerPopEntry(guard);
+  }
+
+  void _detach(Route<dynamic>? route) {
+    if (route is ModalRoute) route.unregisterPopEntry(guard);
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _attach(route);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _detach(route);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _detach(route);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _detach(oldRoute);
+    _attach(newRoute);
+  }
 }
 
 class _SideNavigation extends StatelessWidget {
