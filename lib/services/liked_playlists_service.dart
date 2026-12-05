@@ -11,30 +11,37 @@ class LikedPlaylistsService extends ChangeNotifier {
   LikedPlaylistsService._();
   static final instance = LikedPlaylistsService._();
 
-  static const _storageKey = 'youtify_liked_playlists_v1';
+  static const _storagePrefix = 'youtify_liked_playlists_v1_';
+
+  String get _storageKey =>
+      '$_storagePrefix${AuthService.instance.currentUser?.id ?? 'guest'}';
 
   final List<MusicAlbum> _items = [];
+  bool _loading = false;
   String? _lastSyncedUserId;
 
   List<MusicAlbum> get items => List.unmodifiable(_items);
+  bool get isLoading => _loading;
 
   bool isLiked(String playlistId) =>
       _items.any((item) => item.playlistId == playlistId);
 
   Future<void> init() async {
+    _lastSyncedUserId = AuthService.instance.currentUser?.id;
     await _loadLocal();
     AuthService.instance.addListener(_onAuthChanged);
     await _syncFromServer();
   }
 
-  void _onAuthChanged() {
+  Future<void> _onAuthChanged() async {
     final userId = AuthService.instance.currentUser?.id;
     if (userId != _lastSyncedUserId) {
       _lastSyncedUserId = userId;
+      _items.clear();
+      notifyListeners();
+      await _loadLocal();
       if (userId != null) {
-        _syncFromServer();
-      } else {
-        _loadLocal();
+        await _syncFromServer();
       }
     }
   }
@@ -43,18 +50,17 @@ class LikedPlaylistsService extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
+      _items.clear();
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as List;
-        _items
-          ..clear()
-          ..addAll(
-            decoded
-                .whereType<Map<String, dynamic>>()
-                .map(MusicAlbum.fromJson)
-                .where((a) => a.playlistId.isNotEmpty),
-          );
-        notifyListeners();
+        _items.addAll(
+          decoded
+              .whereType<Map<String, dynamic>>()
+              .map(MusicAlbum.fromJson)
+              .where((a) => a.playlistId.isNotEmpty),
+        );
       }
+      notifyListeners();
     } catch (_) {}
   }
 
@@ -71,6 +77,8 @@ class LikedPlaylistsService extends ChangeNotifier {
   Future<void> _syncFromServer() async {
     final token = AuthService.instance.token;
     if (token == null) return;
+    _loading = true;
+    notifyListeners();
     try {
       final response = await http
           .get(
@@ -88,10 +96,13 @@ class LikedPlaylistsService extends ChangeNotifier {
         _items
           ..clear()
           ..addAll(serverItems);
-        notifyListeners();
         await _saveLocal();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
   }
 
   Future<void> toggle(MusicAlbum album) async {

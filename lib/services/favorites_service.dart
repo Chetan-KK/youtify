@@ -11,7 +11,10 @@ class FavoritesService extends ChangeNotifier {
   FavoritesService._();
   static final instance = FavoritesService._();
 
-  static const _localKey = 'youtify_favorites_v1';
+  static const _localPrefix = 'youtify_favorites_v1_';
+
+  String get _localKey =>
+      '$_localPrefix${AuthService.instance.currentUser?.id ?? 'guest'}';
 
   final List<Video> _items = [];
   bool _loading = false;
@@ -26,19 +29,21 @@ class FavoritesService extends ChangeNotifier {
   String get _baseUrl => AuthService.instance.apiBaseUrl;
 
   Future<void> init() async {
+    _lastSyncedUserId = AuthService.instance.currentUser?.id;
     await _loadLocal();
     AuthService.instance.addListener(_onAuthChanged);
     await _syncFromServer();
   }
 
-  void _onAuthChanged() {
+  Future<void> _onAuthChanged() async {
     final userId = AuthService.instance.currentUser?.id;
     if (userId != _lastSyncedUserId) {
       _lastSyncedUserId = userId;
+      _items.clear();
+      notifyListeners();
+      await _loadLocal();
       if (userId != null) {
-        _syncFromServer();
-      } else {
-        _loadLocal();
+        await _syncFromServer();
       }
     }
   }
@@ -47,15 +52,14 @@ class FavoritesService extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_localKey);
+      _items.clear();
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as List;
-        _items
-          ..clear()
-          ..addAll(
-            decoded.whereType<Map<String, dynamic>>().map(Video.fromJson),
-          );
-        notifyListeners();
+        _items.addAll(
+          decoded.whereType<Map<String, dynamic>>().map(Video.fromJson),
+        );
       }
+      notifyListeners();
     } catch (_) {}
   }
 

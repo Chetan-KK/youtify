@@ -55,12 +55,17 @@ class UserPlaylistsService extends ChangeNotifier {
   UserPlaylistsService._();
   static final instance = UserPlaylistsService._();
 
-  static const _storageKey = 'youtify_user_playlists_v1';
+  static const _storagePrefix = 'youtify_user_playlists_v1_';
+
+  String get _storageKey =>
+      '$_storagePrefix${AuthService.instance.currentUser?.id ?? 'guest'}';
 
   final List<UserPlaylist> _items = [];
+  bool _loading = false;
   String? _lastSyncedUserId;
 
   List<UserPlaylist> get items => List.unmodifiable(_items);
+  bool get isLoading => _loading;
 
   UserPlaylist? byId(String id) => _items.where((p) => p.id == id).firstOrNull;
 
@@ -68,19 +73,21 @@ class UserPlaylistsService extends ChangeNotifier {
       byId(playlistId)?.tracks.any((t) => t.id == videoId) ?? false;
 
   Future<void> init() async {
+    _lastSyncedUserId = AuthService.instance.currentUser?.id;
     await _loadLocal();
     AuthService.instance.addListener(_onAuthChanged);
     await _syncFromServer();
   }
 
-  void _onAuthChanged() {
+  Future<void> _onAuthChanged() async {
     final userId = AuthService.instance.currentUser?.id;
     if (userId != _lastSyncedUserId) {
       _lastSyncedUserId = userId;
+      _items.clear();
+      notifyListeners();
+      await _loadLocal();
       if (userId != null) {
-        _syncFromServer();
-      } else {
-        _loadLocal();
+        await _syncFromServer();
       }
     }
   }
@@ -89,18 +96,17 @@ class UserPlaylistsService extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
+      _items.clear();
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as List;
-        _items
-          ..clear()
-          ..addAll(
-            decoded
-                .whereType<Map<String, dynamic>>()
-                .map(UserPlaylist.fromJson)
-                .where((p) => p.id.isNotEmpty),
-          );
-        notifyListeners();
+        _items.addAll(
+          decoded
+              .whereType<Map<String, dynamic>>()
+              .map(UserPlaylist.fromJson)
+              .where((p) => p.id.isNotEmpty),
+        );
       }
+      notifyListeners();
     } catch (_) {}
   }
 
@@ -118,6 +124,8 @@ class UserPlaylistsService extends ChangeNotifier {
     final token = AuthService.instance.token;
     final base = AuthService.instance.apiBaseUrl;
     if (token == null || base.isEmpty) return;
+    _loading = true;
+    notifyListeners();
     try {
       final response = await http
           .get(
@@ -135,15 +143,18 @@ class UserPlaylistsService extends ChangeNotifier {
         _items
           ..clear()
           ..addAll(serverItems);
-        notifyListeners();
         await _saveLocal();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
   }
 
   Future<UserPlaylist> createPlaylist(
     String name, {
-    bool isPublic = true,
+    bool isPublic = false,
     Video? initialTrack,
   }) async {
     final trimmed = name.trim();

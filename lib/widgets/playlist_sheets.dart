@@ -10,6 +10,7 @@ Future<void> showAddToPlaylistSheet(BuildContext context, Video video) async {
   final messenger = ScaffoldMessenger.of(context);
   await showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: const Color(0xff1e1e1e),
     shape: const RoundedRectangleBorder(
@@ -31,6 +32,7 @@ class _AddToPlaylistSheet extends StatefulWidget {
 class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
   final _searchController = TextEditingController();
   var _searchQuery = '';
+  String? _pendingTargetId;
 
   @override
   void dispose() {
@@ -221,33 +223,53 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                                 fontSize: 12,
                               ),
                             ),
-                            trailing: Icon(
-                              isLiked
-                                  ? Icons.check_circle
-                                  : Icons.add_circle_outline,
-                              color: isLiked ? spotifyGreen : spotifyMuted,
-                            ),
-                            onTap: () async {
-                              await FavoritesService.instance.toggle(
-                                widget.video,
-                              );
-                              if (context.mounted) {
-                                Navigator.pop(context);
-                              }
-                              widget.messenger
-                                ..hideCurrentSnackBar()
-                                ..showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      isLiked
-                                          ? 'Removed from Liked Songs'
-                                          : 'Added "${widget.video.title}" to Liked Songs',
+                            trailing: _pendingTargetId == '__liked__'
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: spotifyGreen,
                                     ),
+                                  )
+                                : Icon(
+                                    isLiked
+                                        ? Icons.check_circle
+                                        : Icons.add_circle_outline,
+                                    color: isLiked
+                                        ? spotifyGreen
+                                        : spotifyMuted,
                                   ),
-                                );
-                            },
+                            onTap: _pendingTargetId != null
+                                ? null
+                                : () async {
+                                    setState(
+                                      () => _pendingTargetId = '__liked__',
+                                    );
+                                    await FavoritesService.instance.toggle(
+                                      widget.video,
+                                    );
+                                    if (!mounted) return;
+                                    Navigator.pop(this.context);
+                                    widget.messenger
+                                      ..hideCurrentSnackBar()
+                                      ..showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            isLiked
+                                                ? 'Removed from Liked Songs'
+                                                : 'Added "${widget.video.title}" to Liked Songs',
+                                          ),
+                                        ),
+                                      );
+                                  },
                           ),
-                        if (filtered.isEmpty && allPlaylists.isEmpty)
+                        if (UserPlaylistsService.instance.isLoading)
+                          ...List.generate(
+                            3,
+                            (_) => const _PlaylistRowSkeleton(),
+                          )
+                        else if (filtered.isEmpty && allPlaylists.isEmpty)
                           const Padding(
                             padding: EdgeInsets.fromLTRB(24, 28, 24, 16),
                             child: Text(
@@ -319,37 +341,51 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                                   fontSize: 12,
                                 ),
                               ),
-                              trailing: Icon(
-                                inPlaylist
-                                    ? Icons.check_circle
-                                    : Icons.add_circle_outline,
-                                color: inPlaylist ? spotifyGreen : spotifyMuted,
-                              ),
-                              onTap: () async {
-                                if (inPlaylist) {
-                                  await UserPlaylistsService.instance
-                                      .removeTrack(pl.id, widget.video.id);
-                                } else {
-                                  await UserPlaylistsService.instance.addTrack(
-                                    pl.id,
-                                    widget.video,
-                                  );
-                                }
-                                if (context.mounted) {
-                                  Navigator.pop(context);
-                                }
-                                widget.messenger
-                                  ..hideCurrentSnackBar()
-                                  ..showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        inPlaylist
-                                            ? 'Removed from "${pl.name}"'
-                                            : 'Added "${widget.video.title}" to "${pl.name}"',
+                              trailing: _pendingTargetId == pl.id
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: spotifyGreen,
                                       ),
+                                    )
+                                  : Icon(
+                                      inPlaylist
+                                          ? Icons.check_circle
+                                          : Icons.add_circle_outline,
+                                      color: inPlaylist
+                                          ? spotifyGreen
+                                          : spotifyMuted,
                                     ),
-                                  );
-                              },
+                              onTap: _pendingTargetId != null
+                                  ? null
+                                  : () async {
+                                      setState(() => _pendingTargetId = pl.id);
+                                      if (inPlaylist) {
+                                        await UserPlaylistsService.instance
+                                            .removeTrack(
+                                              pl.id,
+                                              widget.video.id,
+                                            );
+                                      } else {
+                                        await UserPlaylistsService.instance
+                                            .addTrack(pl.id, widget.video);
+                                      }
+                                      if (!mounted) return;
+                                      Navigator.pop(this.context);
+                                      widget.messenger
+                                        ..hideCurrentSnackBar()
+                                        ..showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              inPlaylist
+                                                  ? 'Removed from "${pl.name}"'
+                                                  : 'Added "${widget.video.title}" to "${pl.name}"',
+                                            ),
+                                          ),
+                                        );
+                                    },
                             );
                           }),
                       ],
@@ -370,6 +406,7 @@ Future<UserPlaylist?> showCreatePlaylistSheet(
   Video? initialTrack,
 }) => showModalBottomSheet<UserPlaylist?>(
   context: context,
+  useRootNavigator: true,
   isScrollControlled: true,
   useSafeArea: true,
   backgroundColor: const Color(0xff1e1e1e),
@@ -389,7 +426,7 @@ class _CreatePlaylistSheet extends StatefulWidget {
 
 class _CreatePlaylistSheetState extends State<_CreatePlaylistSheet> {
   final _nameController = TextEditingController();
-  var _isPublic = true;
+  var _isPublic = false;
   var _creating = false;
 
   @override
@@ -529,6 +566,7 @@ Future<void> showPlaylistSettingsSheet(
   final messenger = ScaffoldMessenger.of(context);
   await showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     backgroundColor: const Color(0xff242424),
     showDragHandle: true,
     builder: (ctx) => AnimatedBuilder(
@@ -730,5 +768,83 @@ class _RenamePlaylistDialogState extends State<_RenamePlaylistDialog> {
         child: const Text('Save'),
       ),
     ],
+  );
+}
+
+class _PlaylistRowSkeleton extends StatefulWidget {
+  const _PlaylistRowSkeleton();
+
+  @override
+  State<_PlaylistRowSkeleton> createState() => _PlaylistRowSkeletonState();
+}
+
+class _PlaylistRowSkeletonState extends State<_PlaylistRowSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller,
+    builder: (context, _) {
+      final color = Color.lerp(
+        const Color(0xff262626),
+        const Color(0xff383838),
+        _controller.value,
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 150,
+                    height: 13,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: 90,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
