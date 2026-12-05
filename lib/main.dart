@@ -16,6 +16,8 @@ import 'services/favorites_service.dart';
 import 'services/liked_playlists_service.dart';
 import 'services/player_service.dart';
 import 'services/recent_searches_service.dart';
+import 'services/user_playlists_service.dart';
+import 'widgets/playlist_sheets.dart';
 import 'widgets/progressive_artwork.dart';
 import 'widgets/spotify_ui.dart';
 
@@ -30,6 +32,7 @@ Future<void> main() async {
   await AuthService.instance.init();
   await FavoritesService.instance.init();
   await LikedPlaylistsService.instance.init();
+  await UserPlaylistsService.instance.init();
   await RecentSearchesService.instance.init();
   await PlayerService.instance.init();
   runApp(const YoutifyApp());
@@ -475,15 +478,11 @@ class _YoutifyShellState extends State<YoutifyShell> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.favorite_border),
-              title: Text(
-                liked.contains(video.id)
-                    ? 'Remove from Liked Songs'
-                    : 'Add to Liked Songs',
-              ),
+              leading: const Icon(Icons.playlist_add),
+              title: const Text('Add to playlist'),
               onTap: () {
-                FavoritesService.instance.toggle(video);
                 Navigator.pop(context);
+                showAddToPlaylistSheet(this.context, video);
               },
             ),
             ListTile(
@@ -1527,11 +1526,15 @@ class _LibraryTabState extends State<LibraryTab> {
     animation: Listenable.merge([
       FavoritesService.instance,
       LikedPlaylistsService.instance,
+      UserPlaylistsService.instance,
       AvailabilityService.instance,
     ]),
     builder: (context, _) {
       final favoriteItems = FavoritesService.instance.items;
+      final userPlaylists = UserPlaylistsService.instance.items;
       final likedPlaylists = LikedPlaylistsService.instance.items;
+      final totalLibraryItems =
+          1 + userPlaylists.length + likedPlaylists.length;
       if (likedPlaylists.isNotEmpty) {
         AvailabilityService.instance.checkPlaylists(
           likedPlaylists.map((a) => a.playlistId),
@@ -1580,6 +1583,11 @@ class _LibraryTabState extends State<LibraryTab> {
                     ),
                   ),
                   IconButton(
+                    onPressed: () => showCreatePlaylistSheet(context),
+                    tooltip: 'Create playlist',
+                    icon: const Icon(Icons.add),
+                  ),
+                  IconButton(
                     onPressed: widget.onSettings,
                     icon: const Icon(Icons.settings_outlined),
                   ),
@@ -1604,7 +1612,7 @@ class _LibraryTabState extends State<LibraryTab> {
                   ),
                   const Spacer(),
                   Text(
-                    '${1 + likedPlaylists.length} items',
+                    '$totalLibraryItems items',
                     style: const TextStyle(color: muted, fontSize: 11),
                   ),
                 ],
@@ -1613,9 +1621,9 @@ class _LibraryTabState extends State<LibraryTab> {
           ),
           if (grid)
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 5, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 5, 16, 132),
               sliver: SliverGrid.builder(
-                itemCount: 1 + likedPlaylists.length,
+                itemCount: totalLibraryItems,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 2,
                   crossAxisSpacing: 12,
@@ -1629,7 +1637,25 @@ class _LibraryTabState extends State<LibraryTab> {
                       onTap: () => widget.onCollection('Liked Songs'),
                     );
                   }
-                  final album = likedPlaylists[i - 1];
+                  if (i <= userPlaylists.length) {
+                    final pl = userPlaylists[i - 1];
+                    return _CoverCard(
+                      video: Video(
+                        id: pl.coverVideoId ?? '',
+                        title: pl.name,
+                        artist:
+                            '${pl.isPublic ? 'Public' : 'Private'} playlist',
+                      ),
+                      subtitle:
+                          '${pl.isPublic ? 'Public' : 'Private'} · ${pl.tracks.length} songs',
+                      imageUrl: pl.coverUrl,
+                      showLike: false,
+                      onLongPress: () => showPlaylistSettingsSheet(context, pl),
+                      onTap: () =>
+                          widget.onCollection(pl.name, items: pl.tracks),
+                    );
+                  }
+                  final album = likedPlaylists[i - 1 - userPlaylists.length];
                   final unavailable = AvailabilityService.instance
                       .isPlaylistUnavailable(album.playlistId);
                   return _CoverCard(
@@ -1665,7 +1691,7 @@ class _LibraryTabState extends State<LibraryTab> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 132),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (context, i) {
@@ -1678,16 +1704,37 @@ class _LibraryTabState extends State<LibraryTab> {
                         onTap: () => widget.onCollection('Liked Songs'),
                       );
                     }
-                    if (likedPlaylists.isEmpty) {
+                    if (userPlaylists.isEmpty && likedPlaylists.isEmpty) {
                       return const Padding(
                         padding: EdgeInsets.all(24),
                         child: Text(
-                          'Tap the heart on any playlist to add it to Your Library.',
+                          'Tap + to create a playlist, or heart any playlist to save it here.',
                           style: TextStyle(color: muted),
                         ),
                       );
                     }
-                    final album = likedPlaylists[i - 1];
+                    if (i <= userPlaylists.length) {
+                      final pl = userPlaylists[i - 1];
+                      return _LibraryRow(
+                        title: pl.name,
+                        subtitle:
+                            '${pl.isPublic ? 'Public' : 'Private'} · ${pl.tracks.length} songs',
+                        video: pl.coverVideoId != null
+                            ? Video(
+                                id: pl.coverVideoId!,
+                                title: pl.name,
+                                artist: '',
+                              )
+                            : null,
+                        icon: Icons.queue_music,
+                        color: const Color(0xff2d2d2d),
+                        onLongPress: () =>
+                            showPlaylistSettingsSheet(context, pl),
+                        onTap: () =>
+                            widget.onCollection(pl.name, items: pl.tracks),
+                      );
+                    }
+                    final album = likedPlaylists[i - 1 - userPlaylists.length];
                     final unavailable = AvailabilityService.instance
                         .isPlaylistUnavailable(album.playlistId);
                     return _LibraryRow(
@@ -1718,8 +1765,9 @@ class _LibraryTabState extends State<LibraryTab> {
                       },
                     );
                   },
-                  childCount:
-                      1 + (likedPlaylists.isEmpty ? 1 : likedPlaylists.length),
+                  childCount: userPlaylists.isEmpty && likedPlaylists.isEmpty
+                      ? 2
+                      : totalLibraryItems,
                 ),
               ),
             ),
@@ -2850,6 +2898,7 @@ class _CoverCard extends StatelessWidget {
   const _CoverCard({
     required this.video,
     required this.onTap,
+    this.onLongPress,
     this.subtitle,
     this.imageUrl,
     this.showLike = true,
@@ -2857,6 +2906,7 @@ class _CoverCard extends StatelessWidget {
   });
   final Video video;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final String? subtitle;
   final String? imageUrl;
   final bool showLike;
@@ -2866,6 +2916,7 @@ class _CoverCard extends StatelessWidget {
     opacity: isUnavailable ? 0.45 : 1.0,
     child: InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(7),
       child: Padding(
         padding: const EdgeInsets.all(6),
@@ -3099,6 +3150,7 @@ class _LibraryRow extends StatelessWidget {
     this.icon,
     this.color,
     this.onTap,
+    this.onLongPress,
     this.isUnavailable = false,
   });
   final String title;
@@ -3107,12 +3159,14 @@ class _LibraryRow extends StatelessWidget {
   final IconData? icon;
   final Color? color;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final bool isUnavailable;
   @override
   Widget build(BuildContext context) => Opacity(
     opacity: isUnavailable ? 0.45 : 1.0,
     child: ListTile(
       onTap: onTap,
+      onLongPress: onLongPress,
       contentPadding: const EdgeInsets.symmetric(vertical: 1),
       leading: video != null
           ? ClipRRect(

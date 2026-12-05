@@ -1,0 +1,303 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/media_models.dart';
+import 'auth_service.dart';
+
+class UserPlaylist {
+  const UserPlaylist({
+    required this.id,
+    required this.name,
+    this.isPublic = true,
+    this.tracks = const [],
+  });
+
+  final String id;
+  final String name;
+  final bool isPublic;
+  final List<Video> tracks;
+
+  String? get coverVideoId => tracks.isNotEmpty ? tracks.first.id : null;
+  String? get coverUrl =>
+      tracks.isNotEmpty ? tracks.first.resolvedArtworkUrl : null;
+
+  UserPlaylist copyWith({String? name, bool? isPublic, List<Video>? tracks}) =>
+      UserPlaylist(
+        id: id,
+        name: name ?? this.name,
+        isPublic: isPublic ?? this.isPublic,
+        tracks: tracks ?? this.tracks,
+      );
+
+  factory UserPlaylist.fromJson(Map<String, dynamic> json) => UserPlaylist(
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? 'My Playlist',
+    isPublic: json['isPublic'] as bool? ?? true,
+    tracks: (json['tracks'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(Video.fromJson)
+        .where((v) => v.id.isNotEmpty)
+        .toList(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'isPublic': isPublic,
+    'tracks': tracks.map((t) => t.toJson()).toList(),
+  };
+}
+
+class UserPlaylistsService extends ChangeNotifier {
+  UserPlaylistsService._();
+  static final instance = UserPlaylistsService._();
+
+  static const _storageKey = 'youtify_user_playlists_v1';
+
+  final List<UserPlaylist> _items = [];
+  String? _lastSyncedUserId;
+
+  List<UserPlaylist> get items => List.unmodifiable(_items);
+
+  UserPlaylist? byId(String id) => _items.where((p) => p.id == id).firstOrNull;
+
+  bool containsTrack(String playlistId, String videoId) =>
+      byId(playlistId)?.tracks.any((t) => t.id == videoId) ?? false;
+
+  Future<void> init() async {
+    await _loadLocal();
+    AuthService.instance.addListener(_onAuthChanged);
+    await _syncFromServer();
+  }
+
+  void _onAuthChanged() {
+    final userId = AuthService.instance.currentUser?.id;
+    if (userId != _lastSyncedUserId) {
+      _lastSyncedUserId = userId;
+      if (userId != null) {
+        _syncFromServer();
+      } else {
+        _loadLocal();
+      }
+    }
+  }
+
+  Future<void> _loadLocal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_storageKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw) as List;
+        _items
+          ..clear()
+          ..addAll(
+            decoded
+                .whereType<Map<String, dynamic>>()
+                .map(UserPlaylist.fromJson)
+                .where((p) => p.id.isNotEmpty),
+          );
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveLocal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _storageKey,
+        jsonEncode(_items.map((p) => p.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _syncFromServer() async {
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (token == null || base.isEmpty) return;
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$base/playlists'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final serverItems = (data['playlists'] as List? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(UserPlaylist.fromJson)
+            .where((p) => p.id.isNotEmpty)
+            .toList();
+        _items
+          ..clear()
+          ..addAll(serverItems);
+        notifyListeners();
+        await _saveLocal();
+      }
+    } catch (_) {}
+  }
+
+  Future<UserPlaylist> createPlaylist(
+    String name, {
+    bool isPublic = true,
+    Video? initialTrack,
+  }) async {
+    final trimmed = name.trim();
+    var created = UserPlaylist(
+      id: 'local_${DateTime.now().microsecondsSinceEpoch}',
+      name: trimmed,
+      isPublic: isPublic,
+      tracks: initialTrack != null ? [initialTrack] : const [],
+    );
+
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (token != null && base.isNotEmpty) {
+      try {
+        final response = await http
+            .post(
+              Uri.parse('$base/playlists'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+              body: jsonEncode({'name': trimmed, 'isPublic': isPublic}),
+            )
+            .timeout(const Duration(seconds: 10));
+        if (response.statusCode == 201) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          final serverPl = UserPlaylist.fromJson(
+            data['playlist'] as Map<String, dynamic>,
+          );
+          created = serverPl.copyWith(
+            tracks: initialTrack != null ? [initialTrack] : serverPl.tracks,
+          );
+          if (initialTrack != null) {
+            await http
+                .post(
+                  Uri.parse('$base/playlists/${created.id}/tracks'),
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer $token',
+                  },
+                  body: jsonEncode(initialTrack.toJson()),
+                )
+                .timeout(const Duration(seconds: 10));
+          }
+        }
+      } catch (_) {}
+    }
+
+    _items.insert(0, created);
+    notifyListeners();
+    await _saveLocal();
+    return created;
+  }
+
+  Future<void> updatePlaylist(
+    String playlistId, {
+    String? name,
+    bool? isPublic,
+  }) async {
+    final idx = _items.indexWhere((p) => p.id == playlistId);
+    if (idx < 0) return;
+    _items[idx] = _items[idx].copyWith(name: name?.trim(), isPublic: isPublic);
+    notifyListeners();
+    await _saveLocal();
+
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (token == null || base.isEmpty) return;
+    try {
+      await http
+          .patch(
+            Uri.parse('$base/playlists/$playlistId'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              if (name != null) 'name': name.trim(),
+              'isPublic': ?isPublic,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  Future<void> deletePlaylist(String playlistId) async {
+    _items.removeWhere((p) => p.id == playlistId);
+    notifyListeners();
+    await _saveLocal();
+
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (token == null || base.isEmpty) return;
+    try {
+      await http
+          .delete(
+            Uri.parse('$base/playlists/$playlistId'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  Future<bool> addTrack(String playlistId, Video track) async {
+    final idx = _items.indexWhere((p) => p.id == playlistId);
+    if (idx < 0) return false;
+    final existing = _items[idx];
+    if (existing.tracks.any((t) => t.id == track.id)) {
+      return false;
+    }
+    _items[idx] = existing.copyWith(tracks: [track, ...existing.tracks]);
+    notifyListeners();
+    await _saveLocal();
+
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (token != null && base.isNotEmpty) {
+      try {
+        await http
+            .post(
+              Uri.parse('$base/playlists/$playlistId/tracks'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+              body: jsonEncode(track.toJson()),
+            )
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {}
+    }
+    return true;
+  }
+
+  Future<void> removeTrack(String playlistId, String videoId) async {
+    final idx = _items.indexWhere((p) => p.id == playlistId);
+    if (idx < 0) return;
+    final existing = _items[idx];
+    _items[idx] = existing.copyWith(
+      tracks: existing.tracks.where((t) => t.id != videoId).toList(),
+    );
+    notifyListeners();
+    await _saveLocal();
+
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (token != null && base.isNotEmpty) {
+      try {
+        await http
+            .delete(
+              Uri.parse('$base/playlists/$playlistId/tracks/$videoId'),
+              headers: {'Authorization': 'Bearer $token'},
+            )
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {}
+    }
+  }
+}
