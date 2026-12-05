@@ -712,6 +712,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
         }
       },
       child: Scaffold(
+        extendBody: true,
         body: SafeArea(
           bottom: false,
           child: Row(
@@ -745,7 +746,8 @@ class _YoutifyShellState extends State<YoutifyShell> {
   void _openProfile() => _push(
     UserProfileScreen(
       likedCount: liked.length,
-      recentCount: AuthService.instance.currentUser?.playedCount ?? recent.length,
+      recentCount:
+          AuthService.instance.currentUser?.playedCount ?? recent.length,
       onOpenSettings: _openSettings,
       onOpenTaste: () => _push(const TasteSetupScreen()),
       bottomMiniPlayer: const _MiniPlayer(),
@@ -1019,7 +1021,7 @@ class HomeTab extends StatelessWidget {
         )
       else
         SliverPadding(
-          padding: const EdgeInsets.only(bottom: 28),
+          padding: const EdgeInsets.only(bottom: 132),
           sliver: SliverList.builder(
             itemCount: videos.length,
             itemBuilder: (context, i) {
@@ -1575,7 +1577,7 @@ class _SearchTabState extends State<SearchTab> {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.only(bottom: 28),
+          padding: const EdgeInsets.only(bottom: 132),
           sliver: SliverList.builder(
             itemCount: widget.videos.length,
             itemBuilder: (context, i) {
@@ -2018,6 +2020,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
             : null);
     _ensureBgColor(effectiveCoverUrl);
     return Scaffold(
+      extendBody: true,
       bottomNavigationBar: _AppBottomBar(
         selectedTab: 0,
         showNav: !wide,
@@ -2038,6 +2041,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
           ),
         ),
         child: SafeArea(
+          bottom: false,
           child: CustomScrollView(
             controller: _scrollController,
             slivers: [
@@ -2235,7 +2239,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                   return const _TrackSkeletonRow();
                 }, childCount: _videos.length + skeletonCount),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 30)),
+              const SliverToBoxAdapter(child: SizedBox(height: 132)),
             ],
           ),
         ),
@@ -2676,8 +2680,11 @@ class _MiniPlayer extends StatelessWidget {
       final video = player.currentVideo;
       if (video == null) return const SizedBox.shrink();
 
+      final cachedColor =
+          ArtworkColorService.instance.cached(video.resolvedArtworkUrl) ??
+          const Color(0xff282828);
       return Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
         child: InkWell(
           onTap: () {
             FocusManager.instance.primaryFocus?.unfocus();
@@ -2686,93 +2693,114 @@ class _MiniPlayer extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: Container(
-              color: const Color(0xff282828),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    height: 56,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Row(
-                        children: [
-                          PulseEffect(
-                            active: player.isLoading,
-                            minOpacity: 0.5,
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: _Thumbnail(video: video, size: 42),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  video.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  video.artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: muted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          AnimatedBuilder(
-                            animation: FavoritesService.instance,
-                            builder: (context, _) {
-                              final isLiked = FavoritesService.instance
-                                  .isFavorite(video.id);
-                              return IconButton(
-                                onPressed: () =>
-                                    FavoritesService.instance.toggle(video),
-                                visualDensity: VisualDensity.compact,
-                                icon: Icon(
-                                  isLiked
-                                      ? Icons.check_circle
-                                      : Icons.add_circle_outline,
-                                  color: isLiked ? green : Colors.white70,
-                                  size: 24,
-                                ),
-                              );
-                            },
-                          ),
-                          IconButton(
-                            onPressed: player.togglePlayPause,
-                            icon: Icon(
-                              player.isPlaying ? Icons.pause : Icons.play_arrow,
-                              size: 28,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  LinearProgressIndicator(
-                    value: player.isLoading ? null : player.progress,
-                    minHeight: 2,
-                    backgroundColor: Colors.white12,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      player.isLoading ? green : Colors.white,
-                    ),
-                  ),
-                ],
+            child: FutureBuilder<Color>(
+              key: ValueKey(video.resolvedArtworkUrl),
+              future: ArtworkColorService.instance.getDominantColor(
+                video.resolvedArtworkUrl,
+                fallback: const Color(0xff282828),
               ),
+              initialData: cachedColor,
+              builder: (context, snapshot) {
+                final bgColor = snapshot.data ?? cachedColor;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 350),
+                  curve: Curves.easeOut,
+                  color: bgColor,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        height: 56,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Row(
+                            children: [
+                              PulseEffect(
+                                active: player.isLoading,
+                                minOpacity: 0.5,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: ProgressiveArtwork(
+                                    url: video.resolvedArtworkUrl,
+                                    width: 42,
+                                    height: 42,
+                                    loadHd: false,
+                                    fallbackIconSize: 20,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      video.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      video.artist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xffd0d0d0),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              AnimatedBuilder(
+                                animation: FavoritesService.instance,
+                                builder: (context, _) {
+                                  final isLiked = FavoritesService.instance
+                                      .isFavorite(video.id);
+                                  return IconButton(
+                                    onPressed: () =>
+                                        FavoritesService.instance.toggle(video),
+                                    visualDensity: VisualDensity.compact,
+                                    icon: Icon(
+                                      isLiked
+                                          ? Icons.check_circle
+                                          : Icons.add_circle_outline,
+                                      color: isLiked ? green : Colors.white70,
+                                      size: 24,
+                                    ),
+                                  );
+                                },
+                              ),
+                              IconButton(
+                                onPressed: player.togglePlayPause,
+                                icon: Icon(
+                                  player.isPlaying
+                                      ? Icons.pause
+                                      : Icons.play_arrow,
+                                  size: 28,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      LinearProgressIndicator(
+                        value: player.isLoading ? null : player.progress,
+                        minHeight: 2,
+                        backgroundColor: Colors.white12,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          player.isLoading ? green : Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -2793,49 +2821,66 @@ class _AppBottomBar extends StatelessWidget {
   final bool showNav;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      const _MiniPlayer(),
-      if (showNav)
-        NavigationBarTheme(
-          data: NavigationBarThemeData(
-            labelTextStyle: WidgetStateProperty.resolveWith((states) {
-              final isSelected = states.contains(WidgetState.selected);
-              return TextStyle(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? Colors.white : muted,
-              );
-            }),
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.transparent,
+          Colors.black.withValues(alpha: 0.58),
+          Colors.black.withValues(alpha: 0.84),
+          Colors.black.withValues(alpha: 0.96),
+        ],
+        stops: const [0.0, 0.28, 0.68, 1.0],
+      ),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const _MiniPlayer(),
+        if (showNav)
+          NavigationBarTheme(
+            data: NavigationBarThemeData(
+              labelTextStyle: WidgetStateProperty.resolveWith((states) {
+                final isSelected = states.contains(WidgetState.selected);
+                return TextStyle(
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? Colors.white : muted,
+                );
+              }),
+            ),
+            child: NavigationBar(
+              height: 62,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+              indicatorColor: Colors.transparent,
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              selectedIndex: selectedTab,
+              onDestinationSelected: onSelectTab,
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined, color: muted),
+                  selectedIcon: Icon(Icons.home_filled, color: Colors.white),
+                  label: 'Home',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.search, color: muted),
+                  selectedIcon: Icon(Icons.search, color: Colors.white),
+                  label: 'Search',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.library_music_outlined, color: muted),
+                  selectedIcon: Icon(Icons.library_music, color: Colors.white),
+                  label: 'Your Library',
+                ),
+              ],
+            ),
           ),
-          child: NavigationBar(
-            height: 64,
-            backgroundColor: Colors.black.withValues(alpha: 0.94),
-            indicatorColor: Colors.transparent,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            selectedIndex: selectedTab,
-            onDestinationSelected: onSelectTab,
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.home_outlined, color: muted),
-                selectedIcon: Icon(Icons.home_filled, color: Colors.white),
-                label: 'Home',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.search, color: muted),
-                selectedIcon: Icon(Icons.search, color: Colors.white),
-                label: 'Search',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.library_music_outlined, color: muted),
-                selectedIcon: Icon(Icons.library_music, color: Colors.white),
-                label: 'Your Library',
-              ),
-            ],
-          ),
-        ),
-    ],
+      ],
+    ),
   );
 }
 
@@ -2926,62 +2971,62 @@ class _CoverCard extends StatelessWidget {
   Widget build(BuildContext context) => Opacity(
     opacity: isUnavailable ? 0.45 : 1.0,
     child: InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(7),
-    child: Padding(
-      padding: const EdgeInsets.all(6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: _Thumbnail(video: video, imageUrl: imageUrl),
-                    ),
-                    if (showLike)
-                      Positioned(
-                        top: 4,
-                        right: 4,
-                        child: Container(
-                          decoration: const BoxDecoration(
-                            color: Color(0x99000000),
-                            shape: BoxShape.circle,
-                          ),
-                          child: _LikeButton(video: video, size: 18),
-                        ),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(7),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: _Thumbnail(video: video, imageUrl: imageUrl),
                       ),
-                  ],
+                      if (showLike)
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              color: Color(0x99000000),
+                              shape: BoxShape.circle,
+                            ),
+                            child: _LikeButton(video: video, size: 18),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            video.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 12.5,
-              color: Colors.white,
+            const SizedBox(height: 8),
+            Text(
+              video.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+                color: Colors.white,
+              ),
             ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            subtitle ?? video.artist,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, height: 1.3, color: muted),
-          ),
-        ],
+            const SizedBox(height: 3),
+            Text(
+              subtitle ?? video.artist,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, height: 1.3, color: muted),
+            ),
+          ],
+        ),
       ),
-    ),
     ),
   );
 }
@@ -3001,35 +3046,35 @@ class _QuickTile extends StatelessWidget {
   Widget build(BuildContext context) => Opacity(
     opacity: isUnavailable ? 0.45 : 1.0,
     child: InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(5),
-    child: ClipRRect(
+      onTap: onTap,
       borderRadius: BorderRadius.circular(5),
-      child: Container(
-        color: const Color(0xff2a2a2a),
-        child: Row(
-          children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: _Thumbnail(video: video, imageUrl: imageUrl),
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                video.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 11,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(5),
+        child: Container(
+          color: const Color(0xff2a2a2a),
+          child: Row(
+            children: [
+              AspectRatio(
+                aspectRatio: 1,
+                child: _Thumbnail(video: video, imageUrl: imageUrl),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  video.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-          ],
+              const SizedBox(width: 8),
+            ],
+          ),
         ),
       ),
-    ),
     ),
   );
 }
@@ -3109,16 +3154,12 @@ class _AlbumArt extends StatelessWidget {
 }
 
 class _Thumbnail extends StatelessWidget {
-  const _Thumbnail({required this.video, this.size, this.imageUrl});
+  const _Thumbnail({required this.video, this.imageUrl});
   final Video video;
-  final double? size;
   final String? imageUrl;
   @override
-  Widget build(BuildContext context) => ProgressiveArtwork(
-    url: imageUrl ?? video.resolvedArtworkUrl,
-    width: size,
-    height: size,
-  );
+  Widget build(BuildContext context) =>
+      ProgressiveArtwork(url: imageUrl ?? video.resolvedArtworkUrl);
 }
 
 class _LikedSongsCard extends StatelessWidget {
@@ -3177,40 +3218,40 @@ class _LibraryRow extends StatelessWidget {
   Widget build(BuildContext context) => Opacity(
     opacity: isUnavailable ? 0.45 : 1.0,
     child: ListTile(
-    onTap: onTap,
-    contentPadding: const EdgeInsets.symmetric(vertical: 1),
-    leading: video != null
-        ? ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: SizedBox(
+      onTap: onTap,
+      contentPadding: const EdgeInsets.symmetric(vertical: 1),
+      leading: video != null
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: SizedBox(
+                width: 52,
+                height: 52,
+                child: _Thumbnail(video: video!),
+              ),
+            )
+          : Container(
               width: 52,
               height: 52,
-              child: _Thumbnail(video: video!),
+              decoration: BoxDecoration(
+                color: color ?? surface,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Icon(icon ?? Icons.music_note, color: Colors.white),
             ),
-          )
-        : Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: color ?? surface,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Icon(icon ?? Icons.music_note, color: Colors.white),
-          ),
-    title: Text(
-      title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 10, color: muted),
+      ),
+      trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
     ),
-    subtitle: Text(
-      subtitle,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 10, color: muted),
-    ),
-    trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
-  ),
   );
 }
 
@@ -3238,10 +3279,7 @@ class _TrackRow extends StatelessWidget {
       final isPlaying = isCurrent && player.isPlaying;
       final row = ListTile(
         onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 18,
-          vertical: 2,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
         leading: ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: SizedBox(
