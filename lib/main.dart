@@ -2205,15 +2205,205 @@ class SettingsScreen extends StatelessWidget {
           ),
         ),
         const Divider(color: Color(0xff333333)),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.feedback_outlined, color: green),
+          title: const Text(
+            'Send Feedback',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+          subtitle: const Text(
+            'Report a bug or suggest a feature',
+            style: TextStyle(color: muted, fontSize: 12),
+          ),
+          trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => const FeedbackScreen()),
+          ),
+        ),
+        const Divider(color: Color(0xff333333)),
         ...options.map(
           (title) => ListTile(
+            enabled: false,
             contentPadding: EdgeInsets.zero,
-            title: Text(title, style: const TextStyle(fontSize: 14)),
-            trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
-            onTap: () {},
+            title: Text(
+              title,
+              style: const TextStyle(fontSize: 14, color: Colors.white38),
+            ),
+            trailing: const Text(
+              'Soon',
+              style: TextStyle(fontSize: 11, color: Colors.white24),
+            ),
+            onTap: null,
           ),
         ),
       ],
+    ),
+  );
+}
+
+class FeedbackScreen extends StatefulWidget {
+  const FeedbackScreen({super.key});
+
+  @override
+  State<FeedbackScreen> createState() => _FeedbackScreenState();
+}
+
+class _FeedbackScreenState extends State<FeedbackScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _emailController = TextEditingController(
+    text: AuthService.instance.currentUser?.email ?? '',
+  );
+  final TextEditingController _messageController = TextEditingController();
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _messageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      final msg = await AuthService.instance.sendFeedback(
+        email: _emailController.text,
+        message: _messageController.text,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(msg)));
+      Navigator.pop(context);
+    } on AuthException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not send feedback. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: black,
+    appBar: AppBar(
+      backgroundColor: surface,
+      title: const Text(
+        'Send Feedback',
+        style: TextStyle(fontWeight: FontWeight.w800),
+      ),
+    ),
+    body: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Tell us what you think or report an issue.',
+                style: TextStyle(color: muted, fontSize: 13.5),
+              ),
+              const SizedBox(height: 18),
+              TextFormField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  labelText: 'Email ID',
+                  labelStyle: const TextStyle(color: muted),
+                  filled: true,
+                  fillColor: surface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                validator: (value) {
+                  final v = value?.trim() ?? '';
+                  if (v.isEmpty || !v.contains('@') || !v.contains('.')) {
+                    return 'Enter a valid email address';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _messageController,
+                maxLines: 5,
+                maxLength: 2000,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  labelText: 'Message',
+                  alignLabelWithHint: true,
+                  labelStyle: const TextStyle(color: muted),
+                  filled: true,
+                  fillColor: surface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                validator: (value) {
+                  final v = value?.trim() ?? '';
+                  if (v.length < 3) {
+                    return 'Please enter at least 3 characters';
+                  }
+                  return null;
+                },
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: Colors.orangeAccent,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: _sending ? null : _submit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: green,
+                  foregroundColor: black,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: const StadiumBorder(),
+                ),
+                child: _sending
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: black,
+                        ),
+                      )
+                    : const Text(
+                        'Send Feedback',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
     ),
   );
 }

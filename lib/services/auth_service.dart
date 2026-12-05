@@ -214,6 +214,19 @@ class AuthService extends ChangeNotifier {
     return user;
   }
 
+  Future<String> sendFeedback({
+    required String email,
+    required String message,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/feedback',
+      body: {'email': email.trim(), 'message': message.trim()},
+    );
+    return (data['message'] as String?) ??
+        'Thank you! Your feedback has been sent.';
+  }
+
   Future<void> logout() async {
     _token = null;
     _currentUser = null;
