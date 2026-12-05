@@ -48,6 +48,6 @@ app.*.map.json
 .widget_preview/
 
 .env
-server
+server/
 server/.env
 server/node_modules/
