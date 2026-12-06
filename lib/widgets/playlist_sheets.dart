@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../models/media_models.dart';
 import '../services/auth_service.dart';
@@ -560,6 +563,352 @@ class _CreatePlaylistSheetState extends State<_CreatePlaylistSheet> {
                           'Create',
                           style: TextStyle(fontWeight: FontWeight.w800),
                         ),
+                ),
+              ),
+            ],
+          ),
+          if (widget.initialTrack == null) ...[
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: _creating
+                  ? null
+                  : () async {
+                      final rootNavigator = Navigator.of(
+                        context,
+                        rootNavigator: true,
+                      );
+                      final messenger = ScaffoldMessenger.of(context);
+                      Navigator.pop(context);
+                      final imported = await showImportSpotifyPlaylistSheet(
+                        rootNavigator.context,
+                      );
+                      if (imported != null) {
+                        messenger
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Imported ${imported.tracks.length} songs into "${imported.name}"',
+                              ),
+                            ),
+                          );
+                      }
+                    },
+              icon: const Icon(Icons.link, size: 18, color: spotifyGreen),
+              label: const Text(
+                'Or import from Spotify playlist',
+                style: TextStyle(
+                  color: spotifyGreen,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+Future<UserPlaylist?> showImportSpotifyPlaylistSheet(BuildContext context) =>
+    showModalBottomSheet<UserPlaylist?>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: const Color(0xff1e1e1e),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (_) => const _ImportSpotifyPlaylistSheet(),
+    );
+
+class _ImportSpotifyPlaylistSheet extends StatefulWidget {
+  const _ImportSpotifyPlaylistSheet();
+
+  @override
+  State<_ImportSpotifyPlaylistSheet> createState() =>
+      _ImportSpotifyPlaylistSheetState();
+}
+
+class _ImportSpotifyPlaylistSheetState
+    extends State<_ImportSpotifyPlaylistSheet> {
+  final _urlController = TextEditingController();
+  var _importing = false;
+  double _progress = 0;
+  String _statusLabel = 'Matching songs on YouTube...';
+  String _currentSong = '';
+  String? _error;
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _import() async {
+    final rawUrl = _urlController.text.trim();
+    if (rawUrl.isEmpty) {
+      setState(() => _error = 'Please paste a public Spotify playlist URL.');
+      return;
+    }
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) {
+      setState(() => _error = 'Server URL is not configured.');
+      return;
+    }
+
+    setState(() {
+      _importing = true;
+      _progress = 0;
+      _statusLabel = 'Fetching Spotify playlist...';
+      _currentSong = '';
+      _error = null;
+    });
+
+    final client = http.Client();
+    try {
+      final request = http.Request(
+        'POST',
+        Uri.parse('$base/youtube/import-spotify'),
+      )
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode({'url': rawUrl, 'stream': true});
+
+      final streamed = await client.send(request).timeout(
+        const Duration(seconds: 90),
+      );
+      if (streamed.statusCode != 200) {
+        final body = await streamed.stream.bytesToString();
+        String? serverErr;
+        try {
+          final decoded = jsonDecode(body);
+          if (decoded is Map<String, dynamic>) {
+            serverErr = decoded['error'] as String?;
+          }
+        } catch (_) {}
+        throw Exception(
+          serverErr ?? 'Import failed (${streamed.statusCode}).',
+        );
+      }
+
+      List<Video> tracks = const [];
+      String playlistName = 'Spotify Import';
+
+      await for (final line in streamed.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        if (line.trim().isEmpty) continue;
+        final event = jsonDecode(line) as Map<String, dynamic>;
+        final type = event['type'] as String?;
+        if (type == 'meta') {
+          if (mounted) {
+            setState(() {
+              _statusLabel = 'Matching songs on YouTube...';
+            });
+          }
+        } else if (type == 'progress') {
+          final current = (event['current'] as num?)?.toInt() ?? 0;
+          final total = (event['total'] as num?)?.toInt() ?? 1;
+          final songTitle = (event['songTitle'] as String?) ?? '';
+          if (mounted) {
+            setState(() {
+              _progress = (current / (total > 0 ? total : 1)).clamp(0.0, 1.0);
+              _statusLabel = 'Matching songs ($current/$total)';
+              _currentSong = songTitle;
+            });
+          }
+        } else if (type == 'error') {
+          throw Exception(
+            (event['error'] as String?) ?? 'Failed to import Spotify playlist.',
+          );
+        } else if (type == 'done') {
+          playlistName =
+              (event['name'] as String?)?.trim() ?? 'Spotify Import';
+          tracks = (event['tracks'] as List? ?? [])
+              .whereType<Map<String, dynamic>>()
+              .map(Video.fromJson)
+              .where((v) => v.id.isNotEmpty)
+              .toList();
+        }
+      }
+
+      if (tracks.isEmpty) {
+        throw Exception('No matching songs found on YouTube.');
+      }
+
+      if (mounted) {
+        setState(() {
+          _progress = 1.0;
+          _statusLabel = 'Saving playlist...';
+          _currentSong = '';
+        });
+      }
+
+      final created = await UserPlaylistsService.instance
+          .createPlaylistWithTracks(
+            playlistName,
+            tracks: tracks,
+            isPublic: false,
+            onBatchProgress: (saved, total) {
+              if (mounted) {
+                setState(() {
+                  _statusLabel = 'Saving songs ($saved/$total)...';
+                });
+              }
+            },
+          );
+
+      if (mounted) Navigator.pop(context, created);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceFirst('Exception: ', '');
+          _importing = false;
+        });
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final pct = (_progress * 100).round();
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + bottomInset),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'Import Spotify Playlist',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Paste a public Spotify playlist link. We will match the nearest songs on YouTube into a new private playlist.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: spotifyMuted, fontSize: 12.5),
+          ),
+          const SizedBox(height: 18),
+          TextField(
+            controller: _urlController,
+            autofocus: true,
+            enabled: !_importing,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            decoration: const InputDecoration(
+              hintText: 'https://open.spotify.com/playlist/...',
+              hintStyle: TextStyle(color: Colors.white38),
+              enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: Colors.white38),
+              ),
+              focusedBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: spotifyGreen, width: 2),
+              ),
+            ),
+            onSubmitted: (_) => _importing ? null : _import(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              style: const TextStyle(color: Colors.orangeAccent, fontSize: 12.5),
+              textAlign: TextAlign.center,
+            ),
+          ],
+          if (_importing) ...[
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    _statusLabel,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '$pct%',
+                  style: const TextStyle(
+                    color: spotifyGreen,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: _progress > 0 ? _progress : null,
+                minHeight: 5,
+                backgroundColor: Colors.white12,
+                color: spotifyGreen,
+              ),
+            ),
+            if (_currentSong.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                _currentSong.replaceAll(RegExp(r'\s+'), ' ').trim(),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: spotifyMuted, fontSize: 11.5),
+              ),
+            ],
+          ],
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _importing ? null : () => Navigator.pop(context),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white38),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _importing ? null : _import,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: spotifyGreen,
+                    foregroundColor: spotifyBlack,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: const Text(
+                    'Import',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
               ),
             ],

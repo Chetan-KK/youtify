@@ -209,6 +209,91 @@ class UserPlaylistsService extends ChangeNotifier {
     return created;
   }
 
+  Future<UserPlaylist> createPlaylistWithTracks(
+    String name, {
+    required List<Video> tracks,
+    bool isPublic = false,
+    void Function(int saved, int total)? onBatchProgress,
+  }) async {
+    final trimmed = name.trim().isEmpty ? 'Imported Playlist' : name.trim();
+    final uniqueTracks = <Video>[];
+    final seen = <String>{};
+    for (final t in tracks) {
+      if (t.id.isNotEmpty && seen.add(t.id)) {
+        uniqueTracks.add(t);
+      }
+    }
+
+    var created = UserPlaylist(
+      id: 'local_${DateTime.now().microsecondsSinceEpoch}',
+      name: trimmed,
+      isPublic: isPublic,
+      tracks: uniqueTracks,
+    );
+
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (token != null && base.isNotEmpty) {
+      try {
+        const batchSize = 50;
+        final firstBatch = uniqueTracks.take(batchSize).toList();
+        final response = await http
+            .post(
+              Uri.parse('$base/playlists'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+              body: jsonEncode({
+                'name': trimmed,
+                'isPublic': isPublic,
+                'tracks': firstBatch.map((t) => t.toJson()).toList(),
+              }),
+            )
+            .timeout(const Duration(seconds: 20));
+        if (response.statusCode == 201) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          created = UserPlaylist.fromJson(
+            data['playlist'] as Map<String, dynamic>,
+          );
+          onBatchProgress?.call(firstBatch.length, uniqueTracks.length);
+
+          for (var i = batchSize; i < uniqueTracks.length; i += batchSize) {
+            final end = (i + batchSize < uniqueTracks.length)
+                ? i + batchSize
+                : uniqueTracks.length;
+            final chunk = uniqueTracks.sublist(i, end);
+            final batchResp = await http
+                .post(
+                  Uri.parse('$base/playlists/${created.id}/tracks/batch'),
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer $token',
+                  },
+                  body: jsonEncode({
+                    'tracks': chunk.map((t) => t.toJson()).toList(),
+                  }),
+                )
+                .timeout(const Duration(seconds: 20));
+            if (batchResp.statusCode == 200) {
+              final batchData =
+                  jsonDecode(batchResp.body) as Map<String, dynamic>;
+              created = UserPlaylist.fromJson(
+                batchData['playlist'] as Map<String, dynamic>,
+              );
+            }
+            onBatchProgress?.call(end, uniqueTracks.length);
+          }
+        }
+      } catch (_) {}
+    }
+
+    _items.insert(0, created);
+    notifyListeners();
+    await _saveLocal();
+    return created;
+  }
+
   Future<void> updatePlaylist(
     String playlistId, {
     String? name,
@@ -265,7 +350,7 @@ class UserPlaylistsService extends ChangeNotifier {
     if (existing.tracks.any((t) => t.id == track.id)) {
       return false;
     }
-    _items[idx] = existing.copyWith(tracks: [track, ...existing.tracks]);
+    _items[idx] = existing.copyWith(tracks: [...existing.tracks, track]);
     notifyListeners();
     await _saveLocal();
 

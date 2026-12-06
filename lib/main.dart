@@ -2437,6 +2437,18 @@ class _CollectionScreenState extends State<CollectionScreen> {
         });
   }
 
+  bool _poppedOnDelete = false;
+
+  void _handleUserPlaylistChange() {
+    if (_poppedOnDelete || !mounted || widget.userPlaylist == null) return;
+    if (UserPlaylistsService.instance.byId(widget.userPlaylist!.id) == null) {
+      _poppedOnDelete = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).maybePop();
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -2446,6 +2458,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
     _videos = List<Video>.from(widget.videos);
     _nextPageToken = widget.initialNextPageToken;
     _scrollController.addListener(_onScroll);
+    if (widget.userPlaylist != null) {
+      UserPlaylistsService.instance.addListener(_handleUserPlaylistChange);
+    }
     if (_title == 'Liked Songs' && _videos.isNotEmpty) {
       AvailabilityService.instance.checkVideos(_videos.map((v) => v.id));
     }
@@ -2456,6 +2471,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
   @override
   void dispose() {
+    if (widget.userPlaylist != null) {
+      UserPlaylistsService.instance.removeListener(_handleUserPlaylistChange);
+    }
     _scrollController.dispose();
     super.dispose();
   }
