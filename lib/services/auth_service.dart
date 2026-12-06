@@ -136,17 +136,45 @@ class AuthService extends ChangeNotifier {
     );
   }
 
-  Future<String> verifySignupOtp(String email, String code) async {
+  Future<String> verifySignupOtp(String email, String code) =>
+      _verifyPurposeOtp(email, code, purpose: 'signup');
+
+  Future<String> verifyResetOtp(String email, String code) =>
+      _verifyPurposeOtp(email, code, purpose: 'reset');
+
+  Future<String> _verifyPurposeOtp(
+    String email,
+    String code, {
+    required String purpose,
+  }) async {
     final data = await _request(
       'POST',
       '/auth/verify-otp',
-      body: {'email': email.trim(), 'code': code.trim(), 'purpose': 'signup'},
+      body: {'email': email.trim(), 'code': code.trim(), 'purpose': purpose},
     );
     final token = data['verificationToken'] as String?;
     if (token == null || token.isEmpty) {
       throw const AuthException('Verification token missing.');
     }
     return token;
+  }
+
+  Future<AuthUser> resetPassword({
+    required String verificationToken,
+    required String password,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/auth/reset-password',
+      body: {
+        'verificationToken': verificationToken,
+        'password': password,
+      },
+    );
+    final token = data['token'] as String;
+    final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
+    await _saveSession(token, user);
+    return user;
   }
 
   Future<AuthUser> verifyLoginOtp(String email, String code) async {

@@ -243,6 +243,21 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         await AuthService.instance.verifyLoginOtp(widget.email, _code);
         if (!mounted) return;
         Navigator.popUntil(context, (route) => route.isFirst);
+      } else if (widget.purpose == 'reset') {
+        final verificationToken = await AuthService.instance.verifyResetOtp(
+          widget.email,
+          _code,
+        );
+        if (!mounted) return;
+        Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => ResetPasswordScreen(
+              email: widget.email,
+              verificationToken: verificationToken,
+            ),
+          ),
+        );
       } else {
         final verificationToken = await AuthService.instance.verifySignupOtp(
           widget.email,
@@ -614,6 +629,268 @@ class _LoginScreenState extends State<LoginScreen> {
           SpotifyOutlinedButton(
             label: _sendingOtp ? 'Sending code...' : 'Log in with email OTP',
             onPressed: _sendingOtp ? null : _loginWithOtp,
+          ),
+          const SizedBox(height: 14),
+          Center(
+            child: TextButton(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => ForgotPasswordEmailScreen(
+                      initialEmail: _emailController.text.trim(),
+                    ),
+                  ),
+                );
+              },
+              child: const Text(
+                'Forgot password?',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class ForgotPasswordEmailScreen extends StatefulWidget {
+  const ForgotPasswordEmailScreen({super.key, this.initialEmail = ''});
+
+  final String initialEmail;
+
+  @override
+  State<ForgotPasswordEmailScreen> createState() =>
+      _ForgotPasswordEmailScreenState();
+}
+
+class _ForgotPasswordEmailScreenState extends State<ForgotPasswordEmailScreen> {
+  late final TextEditingController _emailController;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendCode() async {
+    final email = _emailController.text.trim();
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final result = await AuthService.instance.requestOtp(
+        email,
+        purpose: 'reset',
+      );
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => OtpVerificationScreen(
+            email: email,
+            purpose: 'reset',
+            initialMessage: result.message,
+            devOtp: result.devOtp,
+          ),
+        ),
+      );
+    } on AuthException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: spotifyBlack,
+    appBar: AppBar(
+      backgroundColor: spotifyBlack,
+      title: const Text(
+        'Reset password',
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+      ),
+      centerTitle: true,
+    ),
+    body: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SpotifyTextField(
+            label: "What's your email?",
+            controller: _emailController,
+            hint: 'name@example.com',
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.done,
+            autofocus: true,
+            onSubmitted: (_) => _sendCode(),
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'We will send a 6-digit verification code to reset your password.',
+            style: TextStyle(color: spotifyMuted, fontSize: 12),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 14),
+            Text(
+              _error!,
+              style: const TextStyle(color: Colors.orangeAccent, fontSize: 13),
+            ),
+          ],
+          const SizedBox(height: 28),
+          SpotifyPrimaryButton(
+            label: 'Send OTP',
+            loading: _loading,
+            onPressed: _sendCode,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class ResetPasswordScreen extends StatefulWidget {
+  const ResetPasswordScreen({
+    super.key,
+    required this.email,
+    required this.verificationToken,
+  });
+
+  final String email;
+  final String verificationToken;
+
+  @override
+  State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
+}
+
+class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
+  final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _updatePassword() async {
+    final password = _passwordController.text;
+    final confirm = _confirmController.text;
+    if (password.length < 8) {
+      setState(() => _error = 'Password must be at least 8 characters.');
+      return;
+    }
+    if (password != confirm) {
+      setState(() => _error = 'Passwords do not match.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final messenger = ScaffoldMessenger.of(context);
+      await AuthService.instance.resetPassword(
+        verificationToken: widget.verificationToken,
+        password: password,
+      );
+      if (!mounted) return;
+      Navigator.popUntil(context, (route) => route.isFirst);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Password updated successfully.')),
+        );
+    } on AuthException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: spotifyBlack,
+    appBar: AppBar(
+      backgroundColor: spotifyBlack,
+      title: const Text(
+        'Set new password',
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+      ),
+      centerTitle: true,
+    ),
+    body: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Verified ${widget.email}',
+            style: const TextStyle(
+              color: spotifyGreen,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 18),
+          SpotifyTextField(
+            label: 'New password',
+            controller: _passwordController,
+            obscure: true,
+            textInputAction: TextInputAction.next,
+            autofocus: true,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Use at least 8 characters.',
+            style: TextStyle(color: spotifyMuted, fontSize: 12),
+          ),
+          const SizedBox(height: 20),
+          SpotifyTextField(
+            label: 'Confirm new password',
+            controller: _confirmController,
+            obscure: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _updatePassword(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 14),
+            Text(
+              _error!,
+              style: const TextStyle(color: Colors.orangeAccent, fontSize: 13),
+            ),
+          ],
+          const SizedBox(height: 28),
+          SpotifyPrimaryButton(
+            label: 'Update password',
+            loading: _loading,
+            onPressed: _updatePassword,
           ),
         ],
       ),
