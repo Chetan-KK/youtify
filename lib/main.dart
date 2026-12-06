@@ -522,6 +522,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
   }
 
   void showSongMenu(Video video) {
+    final isFavorite = FavoritesService.instance.isFavorite(video.id);
     showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -543,6 +544,24 @@ class _YoutifyShellState extends State<YoutifyShell> {
                 play(video);
               },
             ),
+            if (isFavorite)
+              ListTile(
+                leading: const Icon(Icons.favorite, color: spotifyGreen),
+                title: const Text('Remove from Liked Songs'),
+                onTap: () {
+                  FavoritesService.instance.toggle(video);
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(this.context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Removed "${video.title}" from Liked Songs',
+                        ),
+                      ),
+                    );
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.playlist_add),
               title: const Text('Add to playlist'),
@@ -2579,7 +2598,10 @@ class _CollectionScreenState extends State<CollectionScreen> {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: UserPlaylistsService.instance,
+      animation: Listenable.merge([
+        UserPlaylistsService.instance,
+        FavoritesService.instance,
+      ]),
       builder: (context, _) {
         final liveUserPlaylist = widget.userPlaylist != null
             ? UserPlaylistsService.instance.byId(widget.userPlaylist!.id)
@@ -2590,6 +2612,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
           _coverVideoId = liveUserPlaylist.coverVideoId;
           _subtitle =
               '${liveUserPlaylist.isPublic ? 'Public' : 'Private'} • ${liveUserPlaylist.tracks.length} ${liveUserPlaylist.tracks.length == 1 ? 'song' : 'songs'}';
+        } else if (_title == 'Liked Songs') {
+          _videos = FavoritesService.instance.items;
+          _coverVideoId = _videos.isNotEmpty ? _videos.first.id : null;
         }
         final skeletonCount = _initialLoading ? 8 : (_loadingMore ? 4 : 0);
         final currentAlbum = widget.album != null
