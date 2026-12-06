@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/media_models.dart';
+import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
 import '../services/user_playlists_service.dart';
 import 'progressive_artwork.dart';
@@ -438,6 +439,8 @@ class _CreatePlaylistSheetState extends State<_CreatePlaylistSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final isAuthenticated = AuthService.instance.isAuthenticated;
+    final effectivePublic = isAuthenticated && _isPublic;
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + bottomInset),
       child: Column(
@@ -482,21 +485,29 @@ class _CreatePlaylistSheetState extends State<_CreatePlaylistSheet> {
             contentPadding: EdgeInsets.zero,
             activeThumbColor: spotifyGreen,
             secondary: Icon(
-              _isPublic ? Icons.public : Icons.lock_outline,
-              color: _isPublic ? spotifyGreen : spotifyMuted,
+              effectivePublic ? Icons.public : Icons.lock_outline,
+              color: effectivePublic ? spotifyGreen : spotifyMuted,
             ),
             title: Text(
-              _isPublic ? 'Public playlist' : 'Private playlist',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+              effectivePublic ? 'Public playlist' : 'Private playlist',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+                color: isAuthenticated ? Colors.white : spotifyMuted,
+              ),
             ),
             subtitle: Text(
-              _isPublic
+              !isAuthenticated
+                  ? 'Log in to create public playlists'
+                  : effectivePublic
                   ? 'Anyone can view this playlist'
                   : 'Only you can view this playlist',
               style: const TextStyle(color: spotifyMuted, fontSize: 12),
             ),
-            value: _isPublic,
-            onChanged: (val) => setState(() => _isPublic = val),
+            value: effectivePublic,
+            onChanged: isAuthenticated
+                ? (val) => setState(() => _isPublic = val)
+                : null,
           ),
           const SizedBox(height: 18),
           Row(
@@ -525,7 +536,7 @@ class _CreatePlaylistSheetState extends State<_CreatePlaylistSheet> {
                           final created = await UserPlaylistsService.instance
                               .createPlaylist(
                                 name,
-                                isPublic: _isPublic,
+                                isPublic: effectivePublic,
                                 initialTrack: widget.initialTrack,
                               );
                           if (context.mounted) Navigator.pop(context, created);
@@ -651,27 +662,39 @@ Future<void> showPlaylistSettingsSheet(
                 },
               ),
               ListTile(
+                enabled:
+                    current.isPublic || AuthService.instance.isAuthenticated,
                 leading: Icon(
                   current.isPublic ? Icons.lock_outline : Icons.public,
                 ),
                 title: Text(current.isPublic ? 'Make private' : 'Make public'),
-                onTap: () async {
-                  final nextPublic = !current.isPublic;
-                  await UserPlaylistsService.instance.updatePlaylist(
-                    current.id,
-                    isPublic: nextPublic,
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  messenger
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          '"${current.name}" is now ${nextPublic ? 'public' : 'private'}.',
-                        ),
-                      ),
-                    );
-                },
+                subtitle: !current.isPublic &&
+                        !AuthService.instance.isAuthenticated
+                    ? const Text(
+                        'Log in to make playlists public',
+                        style: TextStyle(color: spotifyMuted, fontSize: 12),
+                      )
+                    : null,
+                onTap: !current.isPublic &&
+                        !AuthService.instance.isAuthenticated
+                    ? null
+                    : () async {
+                        final nextPublic = !current.isPublic;
+                        await UserPlaylistsService.instance.updatePlaylist(
+                          current.id,
+                          isPublic: nextPublic,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        messenger
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                '"${current.name}" is now ${nextPublic ? 'public' : 'private'}.',
+                              ),
+                            ),
+                          );
+                      },
               ),
               ListTile(
                 leading: const Icon(

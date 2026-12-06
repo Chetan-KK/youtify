@@ -226,6 +226,8 @@ class _YoutifyShellState extends State<YoutifyShell> {
   final searchController = TextEditingController();
   List<Video> videos = demoVideos;
   List<MusicAlbum> albums = demoAlbums;
+  List<MusicAlbum> searchAlbums = const [];
+  List<PublicPlaylistResult> searchCommunityPlaylists = const [];
   final albumTracks = <String, List<Video>>{};
   final albumNextPageTokens = <String, String?>{};
   Video? activeVideo;
@@ -280,13 +282,28 @@ class _YoutifyShellState extends State<YoutifyShell> {
       setState(() => videos = demoVideos);
       return;
     }
-    setState(() => loading = true);
+    setState(() {
+      loading = true;
+      searchAlbums = const [];
+      searchCommunityPlaylists = const [];
+    });
     try {
       final uri = Uri.parse('$base/youtube/search')
           .replace(queryParameters: {'q': search});
       final response = await http.get(uri).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
-        throw Exception('Search failed (${response.statusCode}).');
+        String? serverErr;
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map<String, dynamic>) {
+            serverErr = decoded['error'] as String?;
+          }
+        } catch (_) {}
+        throw Exception(
+          serverErr != null && serverErr.isNotEmpty
+              ? serverErr
+              : 'Search failed (${response.statusCode}).',
+        );
       }
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final found = (data['videos'] as List? ?? [])
@@ -299,9 +316,16 @@ class _YoutifyShellState extends State<YoutifyShell> {
           .map(MusicAlbum.fromJson)
           .where((a) => a.playlistId.isNotEmpty)
           .toList();
+      final foundCommunity = (data['communityPlaylists'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(PublicPlaylistResult.fromJson)
+          .where((p) => p.id.isNotEmpty && p.tracks.isNotEmpty)
+          .toList();
       if (mounted) {
         setState(() {
           videos = found;
+          searchAlbums = foundAlbums;
+          searchCommunityPlaylists = foundCommunity;
           if (foundAlbums.isNotEmpty) {
             albums = foundAlbums;
           }
@@ -473,6 +497,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
     String title, {
     List<Video>? items,
     UserPlaylist? userPlaylist,
+    String? subtitle,
   }) {
     final collection =
         items ??
@@ -485,6 +510,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
       MaterialPageRoute<void>(
         builder: (_) => CollectionScreen(
           title: title,
+          subtitle: subtitle,
           videos: collection,
           userPlaylist: userPlaylist,
           onPlay: play,
@@ -623,7 +649,8 @@ class _YoutifyShellState extends State<YoutifyShell> {
       SearchTab(
         controller: searchController,
         videos: videos,
-        albums: albums,
+        albums: searchAlbums,
+        communityPlaylists: searchCommunityPlaylists,
         query: query,
         error: searchError,
         loading: loading,
@@ -1303,6 +1330,7 @@ class SearchTab extends StatefulWidget {
     required this.controller,
     required this.videos,
     required this.albums,
+    this.communityPlaylists = const [],
     required this.query,
     required this.error,
     required this.loading,
@@ -1315,6 +1343,7 @@ class SearchTab extends StatefulWidget {
   final TextEditingController controller;
   final List<Video> videos;
   final List<MusicAlbum> albums;
+  final List<PublicPlaylistResult> communityPlaylists;
   final String query;
   final String? error;
   final bool loading;
@@ -1322,7 +1351,12 @@ class SearchTab extends StatefulWidget {
   final void Function(Video video, {List<Video>? queue, String? queueTitle})
   onPlay;
   final ValueChanged<Video> onMore;
-  final void Function(String, {List<Video>? items, UserPlaylist? userPlaylist})
+  final void Function(
+    String, {
+    List<Video>? items,
+    UserPlaylist? userPlaylist,
+    String? subtitle,
+  })
   onCollection;
   final ValueChanged<MusicAlbum> onAlbum;
   static const genres = <(String, Color)>[
@@ -1367,6 +1401,178 @@ class _SearchTabState extends State<SearchTab> {
   }
 
   bool get _isSearchActive => _focused || widget.query.isNotEmpty;
+
+  Widget _buildSongSliver(List<Video> items, int indexOffset) {
+    return SliverList.builder(
+      itemCount: items.length,
+      itemBuilder: (context, i) {
+        final video = items[i];
+        return _TrackRow(
+          index: indexOffset + i,
+          video: video,
+          onTap: () {
+            RecentSearchesService.instance.add(video);
+            widget.onPlay(
+              video,
+              queue: widget.videos,
+              queueTitle: 'Search: ${widget.query}',
+            );
+          },
+          onMore: () => widget.onMore(video),
+        );
+      },
+    );
+  }
+
+  List<Widget> _buildSearchResultSlivers() {
+    final playlistCards = <_SearchPlaylistCard>[];
+    for (final pl in widget.communityPlaylists.take(2)) {
+      playlistCards.add(
+        _SearchPlaylistCard(
+          title: pl.name,
+          subtitle:
+              'By ${pl.ownerName} · ${pl.trackCount} ${pl.trackCount == 1 ? 'song' : 'songs'}',
+          coverVideoId: pl.coverVideoId,
+          coverUrl: pl.coverUrl,
+          isCommunity: true,
+          onTap: () => widget.onCollection(
+            pl.name,
+            items: pl.tracks,
+            userPlaylist: UserPlaylistsService.instance.byId(pl.id),
+            subtitle: 'Public Playlist · by ${pl.ownerName}',
+          ),
+        ),
+      );
+    }
+    if (playlistCards.length < 2) {
+      for (final album in widget.albums.take(2 - playlistCards.length)) {
+        playlistCards.add(
+          _SearchPlaylistCard(
+            title: album.title,
+            subtitle: 'Playlist · ${album.artist}',
+            coverVideoId: album.coverVideoId,
+            coverUrl: album.coverUrl,
+            isCommunity: false,
+            onTap: () => widget.onAlbum(album),
+          ),
+        );
+      }
+    }
+
+    if (widget.videos.isEmpty && playlistCards.isEmpty) {
+      return const [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(
+              child: Text(
+                'No songs found',
+                style: TextStyle(color: muted, fontSize: 14),
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    final firstSongs = widget.videos.take(5).toList();
+    final remainingSongs = widget.videos.length > 5
+        ? widget.videos.skip(5).toList()
+        : const <Video>[];
+
+    return [
+      if (firstSongs.isNotEmpty)
+        SliverPadding(
+          padding: EdgeInsets.only(
+            top: 6,
+            bottom: (playlistCards.isEmpty && remainingSongs.isEmpty) ? 180 : 4,
+          ),
+          sliver: _buildSongSliver(firstSongs, 0),
+        ),
+      if (playlistCards.isNotEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              14,
+              firstSongs.isNotEmpty ? 12 : 8,
+              14,
+              remainingSongs.isEmpty ? 180 : 12,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Playlists',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _openAllPlaylistResults,
+                        style: TextButton.styleFrom(
+                          foregroundColor: muted,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text(
+                          'Show all',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: playlistCards[0]),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: playlistCards.length > 1
+                          ? playlistCards[1]
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      if (remainingSongs.isNotEmpty)
+        SliverPadding(
+          padding: const EdgeInsets.only(bottom: 180),
+          sliver: _buildSongSliver(remainingSongs, 5),
+        ),
+    ];
+  }
+
+  void _openAllPlaylistResults() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlaylistSearchResultsScreen(
+          query: widget.query,
+          initialCommunityPlaylists: widget.communityPlaylists,
+          initialAlbums: widget.albums,
+          onCollection: widget.onCollection,
+          onAlbum: widget.onAlbum,
+        ),
+      ),
+    );
+  }
 
   void _exitSearch() {
     _focusNode.unfocus();
@@ -1505,41 +1711,7 @@ class _SearchTabState extends State<SearchTab> {
           itemBuilder: (_, _) => const _TrackSkeletonRow(),
         )
       else if (widget.query.isNotEmpty) ...[
-        if (widget.videos.isEmpty)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  'No songs found',
-                  style: TextStyle(color: muted, fontSize: 14),
-                ),
-              ),
-            ),
-          )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.only(top: 6, bottom: 180),
-            sliver: SliverList.builder(
-              itemCount: widget.videos.length,
-              itemBuilder: (context, i) {
-                final video = widget.videos[i];
-                return _TrackRow(
-                  index: i,
-                  video: video,
-                  onTap: () {
-                    RecentSearchesService.instance.add(video);
-                    widget.onPlay(
-                      video,
-                      queue: widget.videos,
-                      queueTitle: 'Search: ${widget.query}',
-                    );
-                  },
-                  onMore: () => widget.onMore(video),
-                );
-              },
-            ),
-          ),
+        ..._buildSearchResultSlivers(),
       ] else if (_isSearchActive)
         AnimatedBuilder(
           animation: Listenable.merge([
@@ -3634,6 +3806,365 @@ class _CoverCard extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _SearchPlaylistCard extends StatelessWidget {
+  const _SearchPlaylistCard({
+    required this.title,
+    required this.subtitle,
+    required this.coverVideoId,
+    required this.isCommunity,
+    required this.onTap,
+    this.coverUrl,
+  });
+
+  final String title;
+  final String subtitle;
+  final String coverVideoId;
+  final String? coverUrl;
+  final bool isCommunity;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final previewVideo = Video(
+      id: coverVideoId,
+      title: title,
+      artist: subtitle,
+      artworkUrl: coverUrl,
+    );
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: const Color(0xff181818),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: _Thumbnail(video: previewVideo, imageUrl: coverUrl),
+                  ),
+                  if (isCommunity)
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: Tooltip(
+                        message: 'User public playlist',
+                        triggerMode: TooltipTriggerMode.tap,
+                        preferBelow: false,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            shape: BoxShape.circle,
+                          ),
+                          child: ClipOval(
+                            child: Image.asset(
+                              'assets/logo.png',
+                              width: 18,
+                              height: 18,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, height: 1.3, color: muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class PlaylistSearchResultsScreen extends StatefulWidget {
+  const PlaylistSearchResultsScreen({
+    super.key,
+    required this.query,
+    required this.onCollection,
+    required this.onAlbum,
+    this.initialCommunityPlaylists = const [],
+    this.initialAlbums = const [],
+  });
+
+  final String query;
+  final List<PublicPlaylistResult> initialCommunityPlaylists;
+  final List<MusicAlbum> initialAlbums;
+  final void Function(
+    String, {
+    List<Video>? items,
+    UserPlaylist? userPlaylist,
+    String? subtitle,
+  })
+  onCollection;
+  final ValueChanged<MusicAlbum> onAlbum;
+
+  @override
+  State<PlaylistSearchResultsScreen> createState() =>
+      _PlaylistSearchResultsScreenState();
+}
+
+class _PlaylistSearchResultsScreenState
+    extends State<PlaylistSearchResultsScreen> {
+  final ScrollController _scrollController = ScrollController();
+  final List<PublicPlaylistResult> _communityPlaylists = [];
+  final List<MusicAlbum> _albums = [];
+  int? _nextOffset = 0;
+  String? _nextPageToken;
+  bool _hasMore = true;
+  bool _loadingInitial = true;
+  bool _loadingMore = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+    _loadPage(isInitial: true);
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_onScroll)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_loadingInitial || _loadingMore || !_hasMore) return;
+    if (_scrollController.hasClients &&
+        _scrollController.position.extentAfter < 320) {
+      _loadPage(isInitial: false);
+    }
+  }
+
+  Future<void> _loadPage({required bool isInitial}) async {
+    if (!isInitial && (!_hasMore || _loadingMore)) return;
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) {
+      setState(() {
+        _communityPlaylists
+          ..clear()
+          ..addAll(widget.initialCommunityPlaylists);
+        _albums
+          ..clear()
+          ..addAll(widget.initialAlbums);
+        _hasMore = false;
+        _loadingInitial = false;
+      });
+      return;
+    }
+
+    setState(() {
+      if (isInitial) {
+        _loadingInitial = true;
+        _error = null;
+      } else {
+        _loadingMore = true;
+      }
+    });
+
+    try {
+      final params = <String, String>{
+        'q': widget.query,
+        'limit': '20',
+        if (!isInitial && _nextOffset != null) 'offset': '$_nextOffset',
+        if (!isInitial && _nextPageToken != null && _nextPageToken!.isNotEmpty)
+          'pageToken': _nextPageToken!,
+      };
+      final uri = Uri.parse('$base/youtube/search/playlists')
+          .replace(queryParameters: params);
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) {
+        throw Exception('Failed to load playlists (${response.statusCode}).');
+      }
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final foundCommunity = (data['communityPlaylists'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(PublicPlaylistResult.fromJson)
+          .where((p) => p.id.isNotEmpty && p.tracks.isNotEmpty)
+          .toList();
+      final foundAlbums = (data['albums'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(MusicAlbum.fromJson)
+          .where((a) => a.playlistId.isNotEmpty)
+          .toList();
+
+      if (!mounted) return;
+      setState(() {
+        if (isInitial) {
+          _communityPlaylists.clear();
+          _albums.clear();
+        }
+        final existingCommunityIds = _communityPlaylists
+            .map((p) => p.id)
+            .toSet();
+        for (final pl in foundCommunity) {
+          if (existingCommunityIds.add(pl.id)) {
+            _communityPlaylists.add(pl);
+          }
+        }
+        final existingAlbumIds = _albums.map((a) => a.playlistId).toSet();
+        for (final album in foundAlbums) {
+          if (existingAlbumIds.add(album.playlistId)) {
+            _albums.add(album);
+          }
+        }
+        _nextOffset = (data['nextOffset'] as num?)?.toInt();
+        _nextPageToken = data['nextPageToken'] as String?;
+        _hasMore = data['hasMore'] == true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (isInitial &&
+            _communityPlaylists.isEmpty &&
+            _albums.isEmpty &&
+            (widget.initialCommunityPlaylists.isNotEmpty ||
+                widget.initialAlbums.isNotEmpty)) {
+          _communityPlaylists.addAll(widget.initialCommunityPlaylists);
+          _albums.addAll(widget.initialAlbums);
+          _hasMore = false;
+        } else {
+          _error = e.toString().replaceFirst('Exception: ', '');
+        }
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loadingInitial = false;
+          _loadingMore = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalCount = _communityPlaylists.length + _albums.length;
+    return Scaffold(
+      backgroundColor: black,
+      appBar: AppBar(
+        backgroundColor: black,
+        surfaceTintColor: Colors.transparent,
+        title: Text(
+          'Playlists · ${widget.query}',
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+      ),
+      body: _loadingInitial
+          ? const Center(child: CircularProgressIndicator(color: spotifyGreen))
+          : totalCount == 0
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  _error ?? 'No playlists found',
+                  style: TextStyle(
+                    color: _error != null ? Colors.orangeAccent : muted,
+                    fontSize: 14,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : CustomScrollView(
+              controller: _scrollController,
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+                  sliver: SliverGrid(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                          childAspectRatio: 0.72,
+                        ),
+                    delegate: SliverChildBuilderDelegate((context, i) {
+                      if (i < _communityPlaylists.length) {
+                        final pl = _communityPlaylists[i];
+                        return _SearchPlaylistCard(
+                          title: pl.name,
+                          subtitle:
+                              'By ${pl.ownerName} · ${pl.trackCount} ${pl.trackCount == 1 ? 'song' : 'songs'}',
+                          coverVideoId: pl.coverVideoId,
+                          coverUrl: pl.coverUrl,
+                          isCommunity: true,
+                          onTap: () => widget.onCollection(
+                            pl.name,
+                            items: pl.tracks,
+                            userPlaylist: UserPlaylistsService.instance.byId(
+                              pl.id,
+                            ),
+                            subtitle: 'Public Playlist · by ${pl.ownerName}',
+                          ),
+                        );
+                      }
+                      final album = _albums[i - _communityPlaylists.length];
+                      return _SearchPlaylistCard(
+                        title: album.title,
+                        subtitle: 'Playlist · ${album.artist}',
+                        coverVideoId: album.coverVideoId,
+                        coverUrl: album.coverUrl,
+                        isCommunity: false,
+                        onTap: () => widget.onAlbum(album),
+                      );
+                    }, childCount: totalCount),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 140, top: 8),
+                    child: _loadingMore
+                        ? const Center(
+                            child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: spotifyGreen,
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
 }
 
 class _QuickTile extends StatelessWidget {

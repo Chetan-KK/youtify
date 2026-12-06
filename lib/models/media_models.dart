@@ -79,6 +79,46 @@ class MusicAlbum {
   };
 }
 
+class PublicPlaylistResult {
+  const PublicPlaylistResult({
+    required this.id,
+    required this.name,
+    required this.ownerName,
+    required this.coverVideoId,
+    this.coverUrl,
+    this.trackCount = 0,
+    this.tracks = const [],
+  });
+
+  final String id;
+  final String name;
+  final String ownerName;
+  final String coverVideoId;
+  final String? coverUrl;
+  final int trackCount;
+  final List<Video> tracks;
+
+  factory PublicPlaylistResult.fromJson(Map<String, dynamic> json) {
+    final parsedTracks = (json['tracks'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(Video.fromJson)
+        .where((v) => v.id.isNotEmpty)
+        .toList();
+    return PublicPlaylistResult(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? 'Playlist',
+      ownerName: json['ownerName'] as String? ?? 'Youtify User',
+      coverVideoId:
+          (json['coverVideoId'] as String? ?? '').isNotEmpty
+              ? json['coverVideoId'] as String
+              : (parsedTracks.isNotEmpty ? parsedTracks.first.id : ''),
+      coverUrl: json['coverUrl'] as String?,
+      trackCount: (json['trackCount'] as num?)?.toInt() ?? parsedTracks.length,
+      tracks: parsedTracks,
+    );
+  }
+}
+
 String resolveLowArtworkUrl(String url) {
   if (url.contains('i.ytimg.com/vi/')) {
     return url
