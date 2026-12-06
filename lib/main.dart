@@ -676,17 +676,24 @@ class _YoutifyShellState extends State<YoutifyShell> {
                   onCollection: openCollection,
                 ),
               Expanded(
-                child: IndexedStack(
-                  index: tab,
-                  children: [
-                    for (var i = 0; i < pages.length; i++)
-                      Navigator(
-                        key: _navKeys[i],
-                        observers: [_tabNavObservers[i]],
-                        onGenerateRoute: (_) =>
-                            MaterialPageRoute<void>(builder: (_) => pages[i]),
-                      ),
-                  ],
+                child: _TabPages(
+                  pages: pages,
+                  child: IndexedStack(
+                    index: tab,
+                    children: [
+                      for (var i = 0; i < pages.length; i++)
+                        Navigator(
+                          key: _navKeys[i],
+                          observers: [_tabNavObservers[i]],
+                          // Read the page through _TabPages so the tab root
+                          // rebuilds with fresh state (search results, etc.)
+                          // instead of the widget captured on first build.
+                          onGenerateRoute: (_) => MaterialPageRoute<void>(
+                            builder: (context) => _TabPages.of(context)[i],
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -714,6 +721,21 @@ class _YoutifyShellState extends State<YoutifyShell> {
       bottomMiniPlayer: const _MiniPlayer(),
     ),
   );
+}
+
+/// Hands the shell's current tab pages to the root route of each tab's
+/// nested navigator. Those routes are created once, so without this they would
+/// keep showing the page widgets from the very first build.
+class _TabPages extends InheritedWidget {
+  const _TabPages({required this.pages, required super.child});
+
+  final List<Widget> pages;
+
+  static List<Widget> of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_TabPages>()!.pages;
+
+  @override
+  bool updateShouldNotify(_TabPages oldWidget) => pages != oldWidget.pages;
 }
 
 /// Keeps tab routes from claiming Android predictive-back gestures while
