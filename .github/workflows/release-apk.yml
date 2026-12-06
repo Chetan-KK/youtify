@@ -46,9 +46,13 @@ jobs:
       - name: Get version from pubspec.yaml
         id: version
         run: |
-          VERSION=$(grep '^version:' pubspec.yaml | cut -d ' ' -f 2 | tr -d '\r')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Version: $VERSION"
+          RAW_VERSION=$(grep '^version:' pubspec.yaml | cut -d ' ' -f 2 | tr -d '\r')
+          BASE_VERSION=$(echo "$RAW_VERSION" | cut -d '+' -f 1)
+          DISPLAY_VERSION="${BASE_VERSION}.${{ github.run_number }}"
+          echo "raw_version=$RAW_VERSION" >> $GITHUB_OUTPUT
+          echo "base_version=$BASE_VERSION" >> $GITHUB_OUTPUT
+          echo "display_version=$DISPLAY_VERSION" >> $GITHUB_OUTPUT
+          echo "Display Version: $DISPLAY_VERSION"
 
       - name: Build optimized split release APKs
         run: |
@@ -58,18 +62,25 @@ jobs:
             --obfuscate \
             --split-debug-info=build/debug-info \
             --android-skip-build-dependency-validation \
-            --dart-define=APP_VERSION=${{ steps.version.outputs.version }} \
+            --dart-define=APP_VERSION=${{ steps.version.outputs.base_version }} \
             --dart-define=APP_BUILD=${{ github.run_number }}
+
+      - name: Rename APKs with version
+        run: |
+          V="${{ steps.version.outputs.display_version }}"
+          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "build/app/outputs/flutter-apk/youtify-${V}-arm64-v8a.apk"
+          mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "build/app/outputs/flutter-apk/youtify-${V}-armeabi-v7a.apk"
+          mv build/app/outputs/flutter-apk/app-x86_64-release.apk "build/app/outputs/flutter-apk/youtify-${V}-x86_64.apk"
 
       - name: Create Release and Upload Optimized APKs
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version }}-${{ github.run_number }}
-          name: Release v${{ steps.version.outputs.version }} (Build ${{ github.run_number }})
+          tag_name: v${{ steps.version.outputs.display_version }}
+          name: Release ${{ steps.version.outputs.display_version }}
           body: |
-            ## Youtify Release v${{ steps.version.outputs.version }}
+            ## Youtify Release ${{ steps.version.outputs.display_version }}
 
-            **Build Number:** ${{ github.run_number }}
+            **Version:** ${{ steps.version.outputs.display_version }}
             **Commit:** ${{ github.sha }}
 
             ### Changes
@@ -80,14 +91,14 @@ jobs:
 
             | APK File | Compatible Devices |
             | --- | --- |
-            | `app-arm64-v8a-release.apk` | **Recommended** — Almost all modern 64-bit Android phones (Android 8+, Snapdragon, Dimensity, Exynos, Tensor) |
-            | `app-armeabi-v7a-release.apk` | Older 32-bit ARM Android phones |
-            | `app-x86_64-release.apk` | 64-bit x86 Android emulators, Chromebooks, or x86 tablets |
+            | `youtify-${{ steps.version.outputs.display_version }}-arm64-v8a.apk` | **Recommended** — Almost all modern 64-bit Android phones (Android 8+, Snapdragon, Dimensity, Exynos, Tensor) |
+            | `youtify-${{ steps.version.outputs.display_version }}-armeabi-v7a.apk` | Older 32-bit ARM Android phones |
+            | `youtify-${{ steps.version.outputs.display_version }}-x86_64.apk` | 64-bit x86 Android emulators, Chromebooks, or x86 tablets |
 
-            > **Tip:** If you are unsure which one to pick on a modern Android phone, download **`app-arm64-v8a-release.apk`**.
+            > **Tip:** If you are unsure which one to pick on a modern Android phone, download **`youtify-${{ steps.version.outputs.display_version }}-arm64-v8a.apk`**.
           files: |
-            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
-            build/app/outputs/flutter-apk/app-x86_64-release.apk
+            build/app/outputs/flutter-apk/youtify-${{ steps.version.outputs.display_version }}-arm64-v8a.apk
+            build/app/outputs/flutter-apk/youtify-${{ steps.version.outputs.display_version }}-armeabi-v7a.apk
+            build/app/outputs/flutter-apk/youtify-${{ steps.version.outputs.display_version }}-x86_64.apk
           draft: false
           prerelease: false

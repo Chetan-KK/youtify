@@ -18,9 +18,26 @@ class AppUpdateInfo {
   final String? apkDownloadUrl;
   final String? releaseNotes;
 
-  String get displayTag => (tagName.startsWith('v') || tagName.startsWith('V'))
-      ? tagName.substring(1)
-      : tagName;
+  String get displayTag {
+    var clean = tagName.trim();
+    if (clean.startsWith('v') || clean.startsWith('V')) {
+      clean = clean.substring(1);
+    }
+    var buildPart = '';
+    final dashIndex = clean.lastIndexOf('-');
+    if (dashIndex != -1) {
+      final maybeBuild = int.tryParse(clean.substring(dashIndex + 1));
+      if (maybeBuild != null) {
+        buildPart = '.$maybeBuild';
+        clean = clean.substring(0, dashIndex);
+      }
+    }
+    final plusIndex = clean.indexOf('+');
+    if (plusIndex != -1) {
+      clean = clean.substring(0, plusIndex);
+    }
+    return '$clean$buildPart';
+  }
 }
 
 class UpdateService extends ChangeNotifier {
@@ -40,7 +57,13 @@ class UpdateService extends ChangeNotifier {
   static const String _latestReleaseUrl =
       'https://api.github.com/repos/Chetan-KK/youtify/releases/latest';
 
-  static String get displayVersion => '$currentVersion-$currentBuild';
+  static String get displayVersion {
+    final plusIndex = currentVersion.indexOf('+');
+    final base = plusIndex != -1
+        ? currentVersion.substring(0, plusIndex)
+        : currentVersion;
+    return '$base.$currentBuild';
+  }
 
   AppUpdateInfo? _availableUpdate;
   bool _checking = false;
@@ -129,27 +152,18 @@ class UpdateService extends ChangeNotifier {
 
   static bool _isRemoteNewer(String remoteTag) {
     final remote = _ParsedVersion.parse(remoteTag);
-    final local = _ParsedVersion.parse(
-      currentBuild > 0 ? '$currentVersion-$currentBuild' : currentVersion,
-    );
+    final local = _ParsedVersion.parse(displayVersion);
     return remote.compareTo(local) > 0;
   }
 }
 
 class _ParsedVersion implements Comparable<_ParsedVersion> {
-  const _ParsedVersion(
-    this.major,
-    this.minor,
-    this.patch,
-    this.pubBuild,
-    this.ciBuild,
-  );
+  const _ParsedVersion(this.major, this.minor, this.patch, this.build);
 
   final int major;
   final int minor;
   final int patch;
-  final int pubBuild;
-  final int ciBuild;
+  final int build;
 
   factory _ParsedVersion.parse(String raw) {
     var clean = raw.trim();
@@ -157,20 +171,18 @@ class _ParsedVersion implements Comparable<_ParsedVersion> {
       clean = clean.substring(1);
     }
 
-    var ciBuild = 0;
+    var build = 0;
     final dashIndex = clean.lastIndexOf('-');
     if (dashIndex != -1) {
-      final maybeCi = int.tryParse(clean.substring(dashIndex + 1));
-      if (maybeCi != null) {
-        ciBuild = maybeCi;
+      final maybeBuild = int.tryParse(clean.substring(dashIndex + 1));
+      if (maybeBuild != null) {
+        build = maybeBuild;
         clean = clean.substring(0, dashIndex);
       }
     }
 
-    var pubBuild = 0;
     final plusIndex = clean.indexOf('+');
     if (plusIndex != -1) {
-      pubBuild = int.tryParse(clean.substring(plusIndex + 1)) ?? 0;
       clean = clean.substring(0, plusIndex);
     }
 
@@ -178,8 +190,11 @@ class _ParsedVersion implements Comparable<_ParsedVersion> {
     final major = parts.isNotEmpty ? int.tryParse(parts[0]) ?? 0 : 0;
     final minor = parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0;
     final patch = parts.length > 2 ? int.tryParse(parts[2]) ?? 0 : 0;
+    if (build == 0 && parts.length > 3) {
+      build = int.tryParse(parts[3]) ?? 0;
+    }
 
-    return _ParsedVersion(major, minor, patch, pubBuild, ciBuild);
+    return _ParsedVersion(major, minor, patch, build);
   }
 
   @override
@@ -187,7 +202,6 @@ class _ParsedVersion implements Comparable<_ParsedVersion> {
     if (major != other.major) return major.compareTo(other.major);
     if (minor != other.minor) return minor.compareTo(other.minor);
     if (patch != other.patch) return patch.compareTo(other.patch);
-    if (pubBuild != other.pubBuild) return pubBuild.compareTo(other.pubBuild);
-    return ciBuild.compareTo(other.ciBuild);
+    return build.compareTo(other.build);
   }
 }
