@@ -1,0 +1,601 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../models/media_models.dart';
+import 'auth_service.dart';
+import 'player_service.dart';
+
+class RoomException implements Exception {
+  const RoomException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class RoomMember {
+  const RoomMember({
+    required this.id,
+    required this.name,
+    required this.isOwner,
+  });
+
+  final String id;
+  final String name;
+  final bool isOwner;
+
+  factory RoomMember.fromJson(Map<String, dynamic> json) => RoomMember(
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? 'Listener',
+    isOwner: json['isOwner'] == true,
+  );
+}
+
+class RoomState {
+  const RoomState({
+    required this.code,
+    required this.title,
+    required this.ownerId,
+    required this.ownerName,
+    required this.queue,
+    required this.currentIndex,
+    required this.isPlaying,
+    required this.positionMs,
+    required this.updatedAt,
+    required this.maxMembers,
+    required this.members,
+  });
+
+  final String code;
+  final String title;
+  final String ownerId;
+  final String ownerName;
+  final List<Video> queue;
+  final int currentIndex;
+  final bool isPlaying;
+  final int positionMs;
+  final int updatedAt;
+  final int maxMembers;
+  final List<RoomMember> members;
+
+  Video? get currentTrack =>
+      (currentIndex >= 0 && currentIndex < queue.length)
+          ? queue[currentIndex]
+          : null;
+
+  factory RoomState.fromJson(Map<String, dynamic> json) => RoomState(
+    code: json['code'] as String? ?? '',
+    title: json['title'] as String? ?? 'Listening Room',
+    ownerId: json['ownerId'] as String? ?? '',
+    ownerName: json['ownerName'] as String? ?? 'Host',
+    queue: (json['queue'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(Video.fromJson)
+        .toList(),
+    currentIndex: (json['currentIndex'] as num?)?.toInt() ?? 0,
+    isPlaying: json['isPlaying'] == true,
+    positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
+    updatedAt:
+        (json['updatedAt'] as num?)?.toInt() ??
+        DateTime.now().millisecondsSinceEpoch,
+    maxMembers: (json['maxMembers'] as num?)?.toInt() ?? 4,
+    members: (json['members'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(RoomMember.fromJson)
+        .toList(),
+  );
+}
+
+class RoomService extends ChangeNotifier {
+  RoomService._();
+  static final instance = RoomService._();
+
+  RoomState? _room;
+  String? _memberId;
+  String? _endedMessage;
+  http.Client? _sseClient;
+  StreamSubscription<String>? _sseSub;
+  Timer? _seekDebounce;
+  Timer? _ownerHeartbeat;
+  bool _applyingRemote = false;
+
+  RoomState? get room => _room;
+  bool get inRoom => _room != null;
+  bool get isOwner =>
+      _room != null &&
+      AuthService.instance.currentUser?.id == _room!.ownerId;
+  String? get endedMessage => _endedMessage;
+
+  Future<RoomState> createRoom({
+    required String title,
+    required List<Video> tracks,
+    int initialIndex = 0,
+  }) async {
+    if (!AuthService.instance.isAuthenticated ||
+        AuthService.instance.token == null) {
+      throw const RoomException('Log in to start a room.');
+    }
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) {
+      throw const RoomException('Server URL is not configured.');
+    }
+    if (tracks.isEmpty) {
+      throw const RoomException('At least one song is required.');
+    }
+
+    await leaveRoom();
+
+    final response = await http
+        .post(
+          Uri.parse('$base/rooms'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ${AuthService.instance.token}',
+          },
+          body: jsonEncode({
+            'title': title,
+            'tracks': tracks.take(100).map((t) => t.toJson()).toList(),
+            'initialIndex': initialIndex,
+            'ownerName': AuthService.instance.currentUser?.name ?? 'Host',
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+
+    final data = _decodeJson(response.body);
+    if (response.statusCode != 201) {
+      throw RoomException(
+        data['error'] as String? ?? 'Could not create room.',
+      );
+    }
+
+    final created = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    _room = created;
+    _memberId = created.ownerId;
+    _endedMessage = null;
+    notifyListeners();
+
+    final track = created.currentTrack;
+    if (track != null) {
+      PlayerService.instance.playTrack(
+        track,
+        queue: created.queue,
+        queueTitle: 'Room ${created.code}',
+      );
+    }
+
+    _connectEvents(created.code, _memberId!);
+    _startOwnerHeartbeat();
+    return created;
+  }
+
+  Future<RoomState> joinRoom(String rawCode) async {
+    final code = rawCode.trim().toUpperCase();
+    if (code.length != 7) {
+      throw const RoomException('Enter a valid 7-character room ID.');
+    }
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) {
+      throw const RoomException('Server URL is not configured.');
+    }
+
+    await leaveRoom();
+
+    final token = AuthService.instance.token;
+    final user = AuthService.instance.currentUser;
+    final clientId =
+        user?.id ?? 'guest_${DateTime.now().millisecondsSinceEpoch}';
+    final response = await http
+        .post(
+          Uri.parse('$base/rooms/$code/join'),
+          headers: {
+            'Content-Type': 'application/json',
+            if (token != null) 'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'clientId': clientId,
+            'name': user?.name ?? 'Listener',
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+
+    final data = _decodeJson(response.body);
+    if (response.statusCode != 200) {
+      throw RoomException(
+        data['error'] as String? ?? 'Could not join room.',
+      );
+    }
+
+    final joined = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    _room = joined;
+    _memberId = (data['memberId'] as String?) ?? clientId;
+    _endedMessage = null;
+    notifyListeners();
+
+    _applyRemoteState(joined, forceSeek: true);
+    _connectEvents(joined.code, _memberId!);
+    return joined;
+  }
+
+  Future<void> leaveRoom() async {
+    _seekDebounce?.cancel();
+    _seekDebounce = null;
+    _ownerHeartbeat?.cancel();
+    _ownerHeartbeat = null;
+    await _sseSub?.cancel();
+    _sseSub = null;
+    _sseClient?.close();
+    _sseClient = null;
+
+    final active = _room;
+    final memberId = _memberId;
+    final wasOwner = isOwner;
+    _room = null;
+    _memberId = null;
+    notifyListeners();
+
+    if (active == null) return;
+    final base = AuthService.instance.apiBaseUrl;
+    final token = AuthService.instance.token;
+    if (base.isEmpty) return;
+
+    try {
+      if (wasOwner && token != null) {
+        await http
+            .delete(
+              Uri.parse('$base/rooms/${active.code}'),
+              headers: {'Authorization': 'Bearer $token'},
+            )
+            .timeout(const Duration(seconds: 6));
+      } else {
+        await http
+            .post(
+              Uri.parse('$base/rooms/${active.code}/leave'),
+              headers: {
+                'Content-Type': 'application/json',
+                if (token != null) 'Authorization': 'Bearer $token',
+              },
+              body: jsonEncode({'memberId': memberId}),
+            )
+            .timeout(const Duration(seconds: 6));
+      }
+    } catch (_) {}
+  }
+
+  void _startOwnerHeartbeat() {
+    _ownerHeartbeat?.cancel();
+    _ownerHeartbeat = Timer.periodic(const Duration(seconds: 4), (_) {
+      final active = _room;
+      if (active == null || !isOwner) return;
+      final player = PlayerService.instance;
+      final currentId = player.currentVideo?.id;
+      final idx =
+          currentId != null
+              ? active.queue.indexWhere((t) => t.id == currentId)
+              : active.currentIndex;
+      if (idx >= 0 &&
+          (idx != active.currentIndex ||
+              player.isPlaying != active.isPlaying ||
+              (player.position.inMilliseconds - active.positionMs).abs() >
+                  3500)) {
+        _pushOwnerState(
+          currentIndex: idx,
+          isPlaying: player.isPlaying,
+          positionMs: player.position.inMilliseconds,
+        );
+      }
+    });
+  }
+
+  Future<void> ownerPlayAt(int index) async {
+    final active = _room;
+    if (active == null || !isOwner) return;
+    if (index < 0 || index >= active.queue.length) return;
+    final track = active.queue[index];
+    PlayerService.instance.playTrack(
+      track,
+      queue: active.queue,
+      queueTitle: 'Room ${active.code}',
+    );
+    await _pushOwnerState(
+      currentIndex: index,
+      isPlaying: true,
+      positionMs: 0,
+      forceSeek: true,
+    );
+  }
+
+  Future<void> ownerTogglePlayPause() async {
+    final active = _room;
+    if (active == null || !isOwner) return;
+    final nextPlaying = !PlayerService.instance.isPlaying;
+    await PlayerService.instance.togglePlayPause();
+    await _pushOwnerState(
+      isPlaying: nextPlaying,
+      positionMs: PlayerService.instance.position.inMilliseconds,
+    );
+  }
+
+  void ownerSeekTo(Duration target) {
+    final active = _room;
+    if (active == null || !isOwner) return;
+    PlayerService.instance.seekTo(target);
+    _seekDebounce?.cancel();
+    _seekDebounce = Timer(const Duration(milliseconds: 280), () {
+      _pushOwnerState(
+        positionMs: target.inMilliseconds,
+        isPlaying: PlayerService.instance.isPlaying,
+        forceSeek: true,
+      );
+    });
+  }
+
+  Future<void> ownerAddTrack(Video track) async {
+    final active = _room;
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (active == null || !isOwner || token == null || base.isEmpty) return;
+
+    final response = await http
+        .post(
+          Uri.parse('$base/rooms/${active.code}/queue/add'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({'track': track.toJson()}),
+        )
+        .timeout(const Duration(seconds: 10));
+    final data = _decodeJson(response.body);
+    if (response.statusCode != 200) {
+      throw RoomException(data['error'] as String? ?? 'Could not add song.');
+    }
+    _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    notifyListeners();
+  }
+
+  Future<void> ownerRemoveTrack(int index) async {
+    final active = _room;
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (active == null || !isOwner || token == null || base.isEmpty) return;
+
+    final response = await http
+        .post(
+          Uri.parse('$base/rooms/${active.code}/queue/remove'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({'index': index}),
+        )
+        .timeout(const Duration(seconds: 10));
+    final data = _decodeJson(response.body);
+    if (response.statusCode != 200) {
+      throw RoomException(
+        data['error'] as String? ?? 'Could not remove song.',
+      );
+    }
+    _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    notifyListeners();
+  }
+
+  Future<void> ownerReorderTrack(int oldIndex, int newIndex) async {
+    final active = _room;
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (active == null || !isOwner || token == null || base.isEmpty) return;
+    if (oldIndex < 0 ||
+        oldIndex >= active.queue.length ||
+        newIndex < 0 ||
+        newIndex >= active.queue.length) {
+      return;
+    }
+    if (oldIndex == newIndex) return;
+
+    final updatedQueue = List<Video>.from(active.queue);
+    final currentId = active.currentTrack?.id;
+    final moved = updatedQueue.removeAt(oldIndex);
+    updatedQueue.insert(newIndex, moved);
+    final nextCurrent =
+        currentId != null
+            ? updatedQueue.indexWhere((t) => t.id == currentId)
+            : active.currentIndex;
+
+    _room = RoomState(
+      code: active.code,
+      title: active.title,
+      ownerId: active.ownerId,
+      ownerName: active.ownerName,
+      queue: updatedQueue,
+      currentIndex: nextCurrent >= 0 ? nextCurrent : active.currentIndex,
+      isPlaying: active.isPlaying,
+      positionMs: active.positionMs,
+      updatedAt: active.updatedAt,
+      maxMembers: active.maxMembers,
+      members: active.members,
+    );
+    notifyListeners();
+
+    final response = await http
+        .post(
+          Uri.parse('$base/rooms/${active.code}/queue/reorder'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'oldIndex': oldIndex,
+            'newIndex': newIndex,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    final data = _decodeJson(response.body);
+    if (response.statusCode != 200) {
+      throw RoomException(
+        data['error'] as String? ?? 'Could not reorder songs.',
+      );
+    }
+    _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    notifyListeners();
+  }
+
+  Future<void> _pushOwnerState({
+    int? currentIndex,
+    bool? isPlaying,
+    int? positionMs,
+    bool forceSeek = false,
+  }) async {
+    final active = _room;
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (active == null || !isOwner || token == null || base.isEmpty) return;
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$base/rooms/${active.code}/state'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'currentIndex': ?currentIndex,
+              'isPlaying': ?isPlaying,
+              'positionMs': ?positionMs,
+              if (forceSeek) 'forceSeek': true,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200) {
+        final data = _decodeJson(response.body);
+        if (data['room'] is Map<String, dynamic>) {
+          _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _connectEvents(String code, String memberId) {
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) return;
+
+    final client = http.Client();
+    _sseClient = client;
+    final uri = Uri.parse(
+      '$base/rooms/$code/events',
+    ).replace(queryParameters: {'memberId': memberId});
+    final request = http.Request('GET', uri)
+      ..headers['Accept'] = 'text/event-stream';
+
+    client
+        .send(request)
+        .then((streamed) {
+          if (streamed.statusCode != 200) return;
+          String currentEvent = 'message';
+          final dataLines = <String>[];
+
+          _sseSub = streamed.stream
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .listen((line) {
+                if (line.isEmpty) {
+                  if (dataLines.isNotEmpty) {
+                    _handleSseEvent(currentEvent, dataLines.join('\n'));
+                  }
+                  currentEvent = 'message';
+                  dataLines.clear();
+                  return;
+                }
+                if (line.startsWith(':')) return;
+                if (line.startsWith('event:')) {
+                  currentEvent = line.substring(6).trim();
+                } else if (line.startsWith('data:')) {
+                  dataLines.add(line.substring(5).trim());
+                }
+              });
+        })
+        .catchError((_) {});
+  }
+
+  void _handleSseEvent(String eventName, String rawData) {
+    final decoded = _decodeJson(rawData);
+    if (eventName == 'ended') {
+      _endedMessage =
+          (decoded['reason'] as String?) ?? 'The host ended the room.';
+      _room = null;
+      _memberId = null;
+      _ownerHeartbeat?.cancel();
+      _seekDebounce?.cancel();
+      _sseSub?.cancel();
+      _sseClient?.close();
+      notifyListeners();
+      return;
+    }
+
+    if (eventName == 'state' && decoded.isNotEmpty) {
+      final next = RoomState.fromJson(decoded);
+      final forceSeek = decoded['forceSeek'] == true;
+      _room = next;
+      notifyListeners();
+      if (!isOwner) {
+        _applyRemoteState(next, forceSeek: forceSeek);
+      }
+    }
+  }
+
+  void _applyRemoteState(RoomState next, {bool forceSeek = false}) {
+    if (_applyingRemote) return;
+    final target = next.currentTrack;
+    if (target == null) return;
+    _applyingRemote = true;
+
+    try {
+      final player = PlayerService.instance;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final elapsedMs = next.isPlaying
+          ? (nowMs - next.updatedAt).clamp(0, 120000)
+          : 0;
+      final expectedPos = Duration(milliseconds: next.positionMs + elapsedMs);
+
+      if (player.currentVideo?.id != target.id) {
+        player.playTrack(
+          target,
+          queue: next.queue,
+          queueTitle: 'Room ${next.code}',
+        );
+        Future.delayed(const Duration(milliseconds: 900), () {
+          if (_room?.code != next.code) return;
+          if (expectedPos.inMilliseconds > 1500) {
+            player.seekTo(expectedPos);
+          }
+          if (!next.isPlaying && player.isPlaying) {
+            player.togglePlayPause();
+          }
+        });
+      } else {
+        if (player.isPlaying != next.isPlaying) {
+          player.togglePlayPause();
+        }
+        final driftMs =
+            (player.position.inMilliseconds - expectedPos.inMilliseconds).abs();
+        if (forceSeek || driftMs > 2500) {
+          player.seekTo(expectedPos);
+        }
+      }
+    } finally {
+      _applyingRemote = false;
+    }
+  }
+
+  Map<String, dynamic> _decodeJson(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return {};
+  }
+}

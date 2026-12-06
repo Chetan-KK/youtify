@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/media_models.dart';
+import '../screens/room_screen.dart';
 import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
 import '../services/user_playlists_service.dart';
@@ -930,14 +931,18 @@ Future<void> showPlaylistSettingsSheet(
     backgroundColor: const Color(0xff242424),
     showDragHandle: true,
     builder: (ctx) => AnimatedBuilder(
-      animation: UserPlaylistsService.instance,
+      animation: Listenable.merge([
+        UserPlaylistsService.instance,
+        AuthService.instance,
+      ]),
       builder: (ctx, _) {
         final current =
             UserPlaylistsService.instance.byId(playlist.id) ?? playlist;
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                 child: Row(
@@ -992,6 +997,34 @@ Future<void> showPlaylistSettingsSheet(
                 ),
               ),
               const Divider(color: Color(0xff333333)),
+              ListTile(
+                enabled: AuthService.instance.isAuthenticated &&
+                    current.tracks.isNotEmpty,
+                leading: const Icon(Icons.meeting_room_outlined),
+                title: const Text('Start in a room'),
+                subtitle: !AuthService.instance.isAuthenticated
+                    ? const Text(
+                        'Log in to start a room',
+                        style: TextStyle(color: spotifyMuted, fontSize: 12),
+                      )
+                    : current.tracks.isEmpty
+                    ? const Text(
+                        'Add at least one song first',
+                        style: TextStyle(color: spotifyMuted, fontSize: 12),
+                      )
+                    : null,
+                onTap: !AuthService.instance.isAuthenticated ||
+                        current.tracks.isEmpty
+                    ? null
+                    : () {
+                        Navigator.pop(ctx);
+                        startListeningRoom(
+                          context,
+                          title: current.name,
+                          tracks: current.tracks,
+                        );
+                      },
+              ),
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
                 title: const Text('Rename playlist'),
@@ -1093,6 +1126,7 @@ Future<void> showPlaylistSettingsSheet(
                 },
               ),
             ],
+            ),
           ),
         );
       },

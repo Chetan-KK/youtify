@@ -8,8 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/auth_user.dart';
 
 class AuthException implements Exception {
-  const AuthException(this.message);
+  const AuthException(this.message, {this.statusCode});
   final String message;
+  final int? statusCode;
 
   @override
   String toString() => message;
@@ -27,7 +28,10 @@ class AuthService extends ChangeNotifier {
 
   AuthUser? get currentUser => _currentUser;
   String? get token => _token;
-  bool get isAuthenticated => _currentUser != null && _token != null;
+  bool get isAuthenticated =>
+      (_currentUser != null || _loadingProfile) &&
+      _token != null &&
+      _token!.isNotEmpty;
   bool get isLoadingProfile => _loadingProfile;
 
   String get apiBaseUrl => _baseUrl;
@@ -106,6 +110,7 @@ class AuthService extends ChangeNotifier {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AuthException(
         data['error'] as String? ?? 'Authentication request failed.',
+        statusCode: response.statusCode,
       );
     }
     return data;
@@ -231,8 +236,10 @@ class AuthService extends ChangeNotifier {
     try {
       final data = await _request('GET', '/auth/me', auth: true);
       _currentUser = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
-    } on AuthException {
-      await logout();
+    } on AuthException catch (e) {
+      if (e.statusCode == 401) {
+        await logout();
+      }
     } finally {
       _loadingProfile = false;
       notifyListeners();

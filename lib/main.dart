@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'models/media_models.dart';
 import 'screens/player_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/room_screen.dart';
 import 'services/artwork_color_service.dart';
 import 'services/auth_service.dart';
 import 'services/availability_service.dart';
@@ -529,69 +530,97 @@ class _YoutifyShellState extends State<YoutifyShell> {
       backgroundColor: const Color(0xff282828),
       showDragHandle: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.play_arrow),
-              title: Text(
-                'Play ${video.title}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                play(video);
-              },
-            ),
-            if (isFavorite)
-              ListTile(
-                leading: const Icon(Icons.favorite, color: spotifyGreen),
-                title: const Text('Remove from Liked Songs'),
-                onTap: () {
-                  FavoritesService.instance.toggle(video);
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(this.context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Removed "${video.title}" from Liked Songs',
+        child: SingleChildScrollView(
+          child: AnimatedBuilder(
+            animation: AuthService.instance,
+            builder: (context, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.play_arrow),
+                  title: Text(
+                    'Play ${video.title}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    play(video);
+                  },
+                ),
+                if (isFavorite)
+                  ListTile(
+                    leading: const Icon(Icons.favorite, color: spotifyGreen),
+                    title: const Text('Remove from Liked Songs'),
+                    onTap: () {
+                      FavoritesService.instance.toggle(video);
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(this.context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Removed "${video.title}" from Liked Songs',
+                            ),
+                          ),
+                        );
+                    },
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.playlist_add),
+                  title: const Text('Add to playlist'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    showAddToPlaylistSheet(this.context, video);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.queue_music),
+                  title: const Text('Add to queue'),
+                  onTap: () {
+                    PlayerService.instance.addToQueue(video);
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(this.context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text('Added "${video.title}" to queue'),
                         ),
-                      ),
-                    );
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.playlist_add),
-              title: const Text('Add to playlist'),
-              onTap: () {
-                Navigator.pop(context);
-                showAddToPlaylistSheet(this.context, video);
-              },
+                      );
+                  },
+                ),
+                ListTile(
+                  enabled: AuthService.instance.isAuthenticated,
+                  leading: const Icon(Icons.meeting_room_outlined),
+                  title: const Text('Start in a room'),
+                  subtitle: !AuthService.instance.isAuthenticated
+                      ? const Text(
+                          'Log in to start a room',
+                          style: TextStyle(color: muted, fontSize: 12),
+                        )
+                      : null,
+                  onTap: !AuthService.instance.isAuthenticated
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                          startListeningRoom(
+                            this.context,
+                            title: video.title,
+                            tracks: [video],
+                          );
+                        },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.ios_share),
+                  title: const Text('Share'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    showShare(video);
+                  },
+                ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.queue_music),
-              title: const Text('Add to queue'),
-              onTap: () {
-                PlayerService.instance.addToQueue(video);
-                Navigator.pop(context);
-                ScaffoldMessenger.of(this.context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(content: Text('Added "${video.title}" to queue')),
-                  );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.ios_share),
-              title: const Text('Share'),
-              onTap: () {
-                Navigator.pop(context);
-                showShare(video);
-              },
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1613,14 +1642,45 @@ class _SearchTabState extends State<SearchTab> {
             duration: const Duration(milliseconds: 180),
             child: _isSearchActive
                 ? const SizedBox(width: double.infinity, height: 0)
-                : const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 24, 20, 18),
-                    child: Text(
-                      'Search',
-                      style: TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.w800,
-                      ),
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 16, 18),
+                    child: Row(
+                      children: [
+                        const Text(
+                          'Search',
+                          style: TextStyle(
+                            fontSize: 25,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const Spacer(),
+                        OutlinedButton.icon(
+                          onPressed: () => showJoinRoomDialog(context),
+                          icon: const Icon(
+                            Icons.meeting_room_outlined,
+                            size: 16,
+                            color: green,
+                          ),
+                          label: const Text(
+                            'Join room',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(
+                              color: green.withValues(alpha: 0.55),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            shape: const StadiumBorder(),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
           ),
@@ -2547,67 +2607,96 @@ class _CollectionScreenState extends State<CollectionScreen> {
       backgroundColor: const Color(0xff282828),
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.play_arrow),
-              title: Text(
-                'Play $_title',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onTap: _videos.isEmpty
-                  ? null
-                  : () {
-                      Navigator.pop(ctx);
-                      widget.onPlay(
-                        _videos.first,
-                        queue: _videos,
-                        queueTitle: _title,
+        child: SingleChildScrollView(
+          child: AnimatedBuilder(
+            animation: AuthService.instance,
+            builder: (ctx, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.play_arrow),
+                  title: Text(
+                    'Play $_title',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: _videos.isEmpty
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          widget.onPlay(
+                            _videos.first,
+                            queue: _videos,
+                            queueTitle: _title,
+                          );
+                        },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.shuffle),
+                  title: const Text('Shuffle play'),
+                  onTap: _videos.isEmpty
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          final shuffled = List<Video>.from(_videos)..shuffle();
+                          widget.onPlay(
+                            shuffled.first,
+                            queue: shuffled,
+                            queueTitle: _title,
+                          );
+                        },
+                ),
+                ListTile(
+                  enabled:
+                      AuthService.instance.isAuthenticated &&
+                      _videos.isNotEmpty,
+                  leading: const Icon(Icons.meeting_room_outlined),
+                  title: const Text('Start in a room'),
+                  subtitle: !AuthService.instance.isAuthenticated
+                      ? const Text(
+                          'Log in to start a room',
+                          style: TextStyle(color: muted, fontSize: 12),
+                        )
+                      : null,
+                  onTap:
+                      !AuthService.instance.isAuthenticated || _videos.isEmpty
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          startListeningRoom(
+                            context,
+                            title: _title,
+                            tracks: _videos,
+                          );
+                        },
+                ),
+                if (showLike)
+                  AnimatedBuilder(
+                    animation: LikedPlaylistsService.instance,
+                    builder: (ctx, _) {
+                      final isLiked = LikedPlaylistsService.instance.isLiked(
+                        currentAlbum.playlistId,
+                      );
+                      return ListTile(
+                        leading: Icon(
+                          isLiked ? Icons.favorite : Icons.favorite_border,
+                          color: isLiked ? green : null,
+                        ),
+                        title: Text(
+                          isLiked
+                              ? 'Remove from Your Library'
+                              : 'Add to Your Library',
+                        ),
+                        onTap: () {
+                          LikedPlaylistsService.instance.toggle(currentAlbum);
+                          Navigator.pop(ctx);
+                        },
                       );
                     },
+                  ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.shuffle),
-              title: const Text('Shuffle play'),
-              onTap: _videos.isEmpty
-                  ? null
-                  : () {
-                      Navigator.pop(ctx);
-                      final shuffled = List<Video>.from(_videos)..shuffle();
-                      widget.onPlay(
-                        shuffled.first,
-                        queue: shuffled,
-                        queueTitle: _title,
-                      );
-                    },
-            ),
-            if (showLike)
-              AnimatedBuilder(
-                animation: LikedPlaylistsService.instance,
-                builder: (ctx, _) {
-                  final isLiked = LikedPlaylistsService.instance.isLiked(
-                    currentAlbum.playlistId,
-                  );
-                  return ListTile(
-                    leading: Icon(
-                      isLiked ? Icons.favorite : Icons.favorite_border,
-                      color: isLiked ? green : null,
-                    ),
-                    title: Text(
-                      isLiked
-                          ? 'Remove from Your Library'
-                          : 'Add to Your Library',
-                    ),
-                    onTap: () {
-                      LikedPlaylistsService.instance.toggle(currentAlbum);
-                      Navigator.pop(ctx);
-                    },
-                  );
-                },
-              ),
-          ],
+          ),
         ),
       ),
     );
