@@ -676,7 +676,7 @@ class _ImportSpotifyPlaylistSheetState
         ..body = jsonEncode({'url': rawUrl, 'stream': true});
 
       final streamed = await client.send(request).timeout(
-        const Duration(seconds: 90),
+        const Duration(minutes: 30),
       );
       if (streamed.statusCode != 200) {
         final body = await streamed.stream.bytesToString();
