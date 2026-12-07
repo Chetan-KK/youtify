@@ -176,15 +176,10 @@ class _RoomScreenState extends State<RoomScreen> {
   void _onRoomChanged() {
     if (!mounted || _handledEnded) return;
     final service = RoomService.instance;
-    if (!service.inRoom && service.endedMessage != null) {
+    if (!service.inRoom) {
       _handledEnded = true;
-      final msg = service.endedMessage!;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(msg)));
-        Navigator.of(context).maybePop();
+        if (mounted) Navigator.of(context).maybePop();
       });
     }
   }

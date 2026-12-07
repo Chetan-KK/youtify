@@ -749,9 +749,18 @@ class PlayerService extends ChangeNotifier {
       return;
     }
 
+    await setPlaying(!_isPlaying);
+  }
+
+  Future<void> setPlaying(bool playing) async {
+    if (_needsRestoreLoad && _currentVideo != null && playing) {
+      await togglePlayPause();
+      return;
+    }
+
     _playPauseLockUntil = DateTime.now().add(const Duration(milliseconds: 700));
     if (_usingNativeAudio && _audioPlayer != null) {
-      if (_isPlaying) {
+      if (!playing) {
         _desiredPlaying = false;
         _isPlaying = false;
         notifyListeners();
@@ -766,7 +775,7 @@ class PlayerService extends ChangeNotifier {
       return;
     }
 
-    if (_isPlaying) {
+    if (!playing) {
       _desiredPlaying = false;
       _isPlaying = false;
       notifyListeners();
@@ -784,6 +793,32 @@ class PlayerService extends ChangeNotifier {
         "var p=document.getElementById('movie_player');if(p&&p.playVideo)p.playVideo();else{var v=document.querySelector('video');if(v)v.play();}",
       );
     }
+  }
+
+  Future<void> stop() async {
+    _playbackGeneration++;
+    _desiredPlaying = false;
+    _isPlaying = false;
+    _isBuffering = false;
+    _currentVideo = null;
+    _queue = [];
+    _currentIndex = -1;
+    _manualQueueCount = 0;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    notifyListeners();
+    _syncNotification();
+
+    if (_usingNativeAudio && _audioPlayer != null) {
+      try {
+        await _audioPlayer!.stop();
+      } catch (_) {}
+    } else {
+      await _evalWebJs(
+        "var p=document.getElementById('movie_player');if(p&&p.stopVideo)p.stopVideo();else if(p&&p.pauseVideo)p.pauseVideo();var v=document.querySelector('video');if(v)v.pause();",
+      );
+    }
+    _persistState(force: true);
   }
 
   Future<void> seekTo(Duration target) async {

@@ -1043,6 +1043,15 @@ Future<void> showPlaylistSettingsSheet(
                   }
                 },
               ),
+              if (current.tracks.isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.playlist_remove),
+                  title: const Text('Remove songs'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showRemoveSongsSheet(context, current);
+                  },
+                ),
               ListTile(
                 enabled:
                     current.isPublic || AuthService.instance.isAuthenticated,
@@ -1126,6 +1135,123 @@ Future<void> showPlaylistSettingsSheet(
                 },
               ),
             ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+Future<void> _showRemoveSongsSheet(
+  BuildContext context,
+  UserPlaylist playlist,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  await showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    backgroundColor: const Color(0xff1e1e1e),
+    showDragHandle: true,
+    builder: (ctx) => AnimatedBuilder(
+      animation: UserPlaylistsService.instance,
+      builder: (ctx, _) {
+        final current =
+            UserPlaylistsService.instance.byId(playlist.id) ?? playlist;
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.6,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Remove songs from ${current.name}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(color: Color(0xff333333), height: 1),
+                if (current.tracks.isEmpty)
+                  const Expanded(
+                    child: Center(
+                      child: Text(
+                        'No songs in this playlist',
+                        style: TextStyle(color: spotifyMuted, fontSize: 13),
+                      ),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: current.tracks.length,
+                      itemBuilder: (ctx, i) {
+                        final track = current.tracks[i];
+                        return ListTile(
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: ProgressiveArtwork(
+                              url: track.resolvedArtworkUrl,
+                              width: 44,
+                              height: 44,
+                              loadHd: false,
+                            ),
+                          ),
+                          title: Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            track.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: spotifyMuted,
+                            ),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(
+                              Icons.remove_circle_outline,
+                              color: Colors.redAccent,
+                            ),
+                            onPressed: () async {
+                              await UserPlaylistsService.instance.removeTrack(
+                                current.id,
+                                track.id,
+                              );
+                              messenger
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Removed "${track.title}" from "${current.name}"',
+                                    ),
+                                  ),
+                                );
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
             ),
           ),
         );

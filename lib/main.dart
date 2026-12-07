@@ -18,6 +18,7 @@ import 'services/favorites_service.dart';
 import 'services/liked_playlists_service.dart';
 import 'services/player_service.dart';
 import 'services/recent_searches_service.dart';
+import 'services/room_service.dart';
 import 'services/update_service.dart';
 import 'services/user_playlists_service.dart';
 import 'widgets/playlist_sheets.dart';
@@ -245,6 +246,20 @@ class _YoutifyShellState extends State<YoutifyShell> {
   void initState() {
     super.initState();
     _checkForAppUpdate();
+    RoomService.instance.addListener(_onGlobalRoomChange);
+  }
+
+  void _onGlobalRoomChange() {
+    if (!mounted) return;
+    final msg = RoomService.instance.consumeEndedMessage();
+    if (msg != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(msg)));
+      });
+    }
   }
 
   Future<void> _checkForAppUpdate() async {
@@ -460,6 +475,8 @@ class _YoutifyShellState extends State<YoutifyShell> {
           onLoadPage: (pageToken) => _loadAlbumPage(currentAlbum, pageToken),
           onPlay: play,
           onMore: showSongMenu,
+          onMoreInPlaylist: (video, pl) =>
+              showSongMenu(video, fromPlaylist: pl),
           onSelectTab: _selectTab,
         ),
       ),
@@ -516,13 +533,15 @@ class _YoutifyShellState extends State<YoutifyShell> {
           userPlaylist: userPlaylist,
           onPlay: play,
           onMore: showSongMenu,
+          onMoreInPlaylist: (video, pl) =>
+              showSongMenu(video, fromPlaylist: pl),
           onSelectTab: _selectTab,
         ),
       ),
     );
   }
 
-  void showSongMenu(Video video) {
+  void showSongMenu(Video video, {UserPlaylist? fromPlaylist}) {
     final isFavorite = FavoritesService.instance.isFavorite(video.id);
     showModalBottomSheet<void>(
       context: context,
@@ -561,6 +580,35 @@ class _YoutifyShellState extends State<YoutifyShell> {
                           SnackBar(
                             content: Text(
                               'Removed "${video.title}" from Liked Songs',
+                            ),
+                          ),
+                        );
+                    },
+                  ),
+                if (fromPlaylist != null)
+                  ListTile(
+                    leading: const Icon(
+                      Icons.playlist_remove,
+                      color: Colors.redAccent,
+                    ),
+                    title: Text(
+                      'Remove from ${fromPlaylist.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () async {
+                      Navigator.pop(context);
+                      await UserPlaylistsService.instance.removeTrack(
+                        fromPlaylist.id,
+                        video.id,
+                      );
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(this.context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Removed "${video.title}" from "${fromPlaylist.name}"',
                             ),
                           ),
                         );
@@ -672,6 +720,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
 
   @override
   void dispose() {
+    RoomService.instance.removeListener(_onGlobalRoomChange);
     searchController.dispose();
     _tabBackGuard.dispose();
     super.dispose();
@@ -2438,6 +2487,7 @@ class CollectionScreen extends StatefulWidget {
     this.onLoadPage,
     required this.onPlay,
     required this.onMore,
+    this.onMoreInPlaylist,
     this.onSelectTab,
   });
   final String title;
@@ -2452,6 +2502,7 @@ class CollectionScreen extends StatefulWidget {
   final void Function(Video video, {List<Video>? queue, String? queueTitle})
   onPlay;
   final ValueChanged<Video> onMore;
+  final void Function(Video video, UserPlaylist playlist)? onMoreInPlaylist;
   final ValueChanged<int>? onSelectTab;
 
   @override
@@ -3065,7 +3116,17 @@ class _CollectionScreenState extends State<CollectionScreen> {
                                     queueTitle: _title,
                                   );
                                 },
-                                onMore: () => widget.onMore(video),
+                                onMore: () {
+                                  if (liveUserPlaylist != null &&
+                                      widget.onMoreInPlaylist != null) {
+                                    widget.onMoreInPlaylist!(
+                                      video,
+                                      liveUserPlaylist,
+                                    );
+                                  } else {
+                                    widget.onMore(video);
+                                  }
+                                },
                               );
                             },
                           );

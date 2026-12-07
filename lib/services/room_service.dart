@@ -100,7 +100,14 @@ class RoomService extends ChangeNotifier {
   StreamSubscription<String>? _sseSub;
   Timer? _seekDebounce;
   Timer? _ownerHeartbeat;
+  Timer? _listenerSyncTimer;
+  Timer? _sseReconnectTimer;
   bool _applyingRemote = false;
+  bool _suppressOwnerListener = false;
+  bool? _lastOwnerPlaying;
+  String? _lastOwnerVideoId;
+  int _lastOwnerPosMs = 0;
+  DateTime _lastOwnerPosAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   RoomState? get room => _room;
   bool get inRoom => _room != null;
@@ -108,6 +115,12 @@ class RoomService extends ChangeNotifier {
       _room != null &&
       AuthService.instance.currentUser?.id == _room!.ownerId;
   String? get endedMessage => _endedMessage;
+
+  String? consumeEndedMessage() {
+    final msg = _endedMessage;
+    _endedMessage = null;
+    return msg;
+  }
 
   Future<RoomState> createRoom({
     required String title,
@@ -167,6 +180,7 @@ class RoomService extends ChangeNotifier {
     }
 
     _connectEvents(created.code, _memberId!);
+    _attachOwnerListener();
     _startOwnerHeartbeat();
     return created;
   }
@@ -216,14 +230,20 @@ class RoomService extends ChangeNotifier {
 
     _applyRemoteState(joined, forceSeek: true);
     _connectEvents(joined.code, _memberId!);
+    _startListenerSync(joined.code);
     return joined;
   }
 
   Future<void> leaveRoom() async {
+    _detachOwnerListener();
     _seekDebounce?.cancel();
     _seekDebounce = null;
     _ownerHeartbeat?.cancel();
     _ownerHeartbeat = null;
+    _listenerSyncTimer?.cancel();
+    _listenerSyncTimer = null;
+    _sseReconnectTimer?.cancel();
+    _sseReconnectTimer = null;
     await _sseSub?.cancel();
     _sseSub = null;
     _sseClient?.close();
@@ -237,6 +257,7 @@ class RoomService extends ChangeNotifier {
     notifyListeners();
 
     if (active == null) return;
+    await PlayerService.instance.stop();
     final base = AuthService.instance.apiBaseUrl;
     final token = AuthService.instance.token;
     if (base.isEmpty) return;
@@ -262,6 +283,121 @@ class RoomService extends ChangeNotifier {
             .timeout(const Duration(seconds: 6));
       }
     } catch (_) {}
+  }
+
+  void _attachOwnerListener() {
+    _detachOwnerListener();
+    final player = PlayerService.instance;
+    _lastOwnerPlaying = player.isPlaying;
+    _lastOwnerVideoId = player.currentVideo?.id;
+    _lastOwnerPosMs = player.position.inMilliseconds;
+    _lastOwnerPosAt = DateTime.now();
+    player.addListener(_onOwnerPlayerChanged);
+  }
+
+  void _detachOwnerListener() {
+    PlayerService.instance.removeListener(_onOwnerPlayerChanged);
+  }
+
+  void _onOwnerPlayerChanged() {
+    final active = _room;
+    if (active == null || !isOwner || _suppressOwnerListener) return;
+    final player = PlayerService.instance;
+    final currentId = player.currentVideo?.id;
+    final now = DateTime.now();
+    final posMs = player.position.inMilliseconds;
+
+    if (currentId != null && currentId != _lastOwnerVideoId) {
+      _lastOwnerVideoId = currentId;
+      _lastOwnerPlaying = player.isPlaying;
+      _lastOwnerPosMs = posMs;
+      _lastOwnerPosAt = now;
+      final idx = active.queue.indexWhere((t) => t.id == currentId);
+      if (idx >= 0) {
+        _pushOwnerState(
+          currentIndex: idx,
+          isPlaying: player.isPlaying,
+          positionMs: posMs,
+          forceSeek: true,
+        );
+      }
+      return;
+    }
+
+    if (_lastOwnerPlaying != player.isPlaying) {
+      _lastOwnerPlaying = player.isPlaying;
+      _lastOwnerPosMs = posMs;
+      _lastOwnerPosAt = now;
+      _pushOwnerState(
+        isPlaying: player.isPlaying,
+        positionMs: posMs,
+      );
+      return;
+    }
+
+    final elapsedMs =
+        player.isPlaying ? now.difference(_lastOwnerPosAt).inMilliseconds : 0;
+    final expectedMs = _lastOwnerPosMs + elapsedMs;
+    if ((posMs - expectedMs).abs() > 2500) {
+      _lastOwnerPosMs = posMs;
+      _lastOwnerPosAt = now;
+      _seekDebounce?.cancel();
+      _seekDebounce = Timer(const Duration(milliseconds: 250), () {
+        _pushOwnerState(
+          positionMs: PlayerService.instance.position.inMilliseconds,
+          isPlaying: PlayerService.instance.isPlaying,
+          forceSeek: true,
+        );
+      });
+    } else {
+      _lastOwnerPosMs = posMs;
+      _lastOwnerPosAt = now;
+    }
+  }
+
+  void _startListenerSync(String code) {
+    _listenerSyncTimer?.cancel();
+    _listenerSyncTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      if (_room?.code != code || isOwner) return;
+      final base = AuthService.instance.apiBaseUrl;
+      if (base.isEmpty) return;
+      try {
+        final response = await http
+            .get(Uri.parse('$base/rooms/$code'))
+            .timeout(const Duration(seconds: 5));
+        if (response.statusCode == 404) {
+          _handleRoomEnded('The host ended the room.');
+          return;
+        }
+        if (response.statusCode == 200) {
+          final data = _decodeJson(response.body);
+          if (data['room'] is Map<String, dynamic>) {
+            final next = RoomState.fromJson(
+              data['room'] as Map<String, dynamic>,
+            );
+            _room = next;
+            notifyListeners();
+            _applyRemoteState(next);
+          }
+        }
+      } catch (_) {}
+    });
+  }
+
+  void _handleRoomEnded(String reason) {
+    if (_room == null && _endedMessage != null) return;
+    _detachOwnerListener();
+    _endedMessage = reason;
+    _room = null;
+    _memberId = null;
+    _ownerHeartbeat?.cancel();
+    _listenerSyncTimer?.cancel();
+    _sseReconnectTimer?.cancel();
+    _seekDebounce?.cancel();
+    _sseSub?.cancel();
+    _sseClient?.close();
+    PlayerService.instance.stop();
+    notifyListeners();
   }
 
   void _startOwnerHeartbeat() {
@@ -294,11 +430,20 @@ class RoomService extends ChangeNotifier {
     if (active == null || !isOwner) return;
     if (index < 0 || index >= active.queue.length) return;
     final track = active.queue[index];
-    PlayerService.instance.playTrack(
-      track,
-      queue: active.queue,
-      queueTitle: 'Room ${active.code}',
-    );
+    _suppressOwnerListener = true;
+    try {
+      PlayerService.instance.playTrack(
+        track,
+        queue: active.queue,
+        queueTitle: 'Room ${active.code}',
+      );
+      _lastOwnerVideoId = track.id;
+      _lastOwnerPlaying = true;
+      _lastOwnerPosMs = 0;
+      _lastOwnerPosAt = DateTime.now();
+    } finally {
+      _suppressOwnerListener = false;
+    }
     await _pushOwnerState(
       currentIndex: index,
       isPlaying: true,
@@ -311,7 +456,15 @@ class RoomService extends ChangeNotifier {
     final active = _room;
     if (active == null || !isOwner) return;
     final nextPlaying = !PlayerService.instance.isPlaying;
-    await PlayerService.instance.togglePlayPause();
+    _suppressOwnerListener = true;
+    try {
+      await PlayerService.instance.setPlaying(nextPlaying);
+      _lastOwnerPlaying = nextPlaying;
+      _lastOwnerPosMs = PlayerService.instance.position.inMilliseconds;
+      _lastOwnerPosAt = DateTime.now();
+    } finally {
+      _suppressOwnerListener = false;
+    }
     await _pushOwnerState(
       isPlaying: nextPlaying,
       positionMs: PlayerService.instance.position.inMilliseconds,
@@ -321,9 +474,16 @@ class RoomService extends ChangeNotifier {
   void ownerSeekTo(Duration target) {
     final active = _room;
     if (active == null || !isOwner) return;
-    PlayerService.instance.seekTo(target);
+    _suppressOwnerListener = true;
+    try {
+      PlayerService.instance.seekTo(target);
+      _lastOwnerPosMs = target.inMilliseconds;
+      _lastOwnerPosAt = DateTime.now();
+    } finally {
+      _suppressOwnerListener = false;
+    }
     _seekDebounce?.cancel();
-    _seekDebounce = Timer(const Duration(milliseconds: 280), () {
+    _seekDebounce = Timer(const Duration(milliseconds: 250), () {
       _pushOwnerState(
         positionMs: target.inMilliseconds,
         isPlaying: PlayerService.instance.isPlaying,
@@ -516,23 +676,29 @@ class RoomService extends ChangeNotifier {
                 } else if (line.startsWith('data:')) {
                   dataLines.add(line.substring(5).trim());
                 }
-              });
+              },
+              onDone: () => _scheduleSseReconnect(code, memberId),
+              onError: (_) => _scheduleSseReconnect(code, memberId));
         })
-        .catchError((_) {});
+        .catchError((_) => _scheduleSseReconnect(code, memberId));
+  }
+
+  void _scheduleSseReconnect(String code, String memberId) {
+    if (_room?.code != code) return;
+    _sseReconnectTimer?.cancel();
+    _sseReconnectTimer = Timer(const Duration(seconds: 2), () {
+      if (_room?.code == code) {
+        _connectEvents(code, memberId);
+      }
+    });
   }
 
   void _handleSseEvent(String eventName, String rawData) {
     final decoded = _decodeJson(rawData);
     if (eventName == 'ended') {
-      _endedMessage =
-          (decoded['reason'] as String?) ?? 'The host ended the room.';
-      _room = null;
-      _memberId = null;
-      _ownerHeartbeat?.cancel();
-      _seekDebounce?.cancel();
-      _sseSub?.cancel();
-      _sseClient?.close();
-      notifyListeners();
+      _handleRoomEnded(
+        (decoded['reason'] as String?) ?? 'The host ended the room.',
+      );
       return;
     }
 
@@ -572,13 +738,13 @@ class RoomService extends ChangeNotifier {
           if (expectedPos.inMilliseconds > 1500) {
             player.seekTo(expectedPos);
           }
-          if (!next.isPlaying && player.isPlaying) {
-            player.togglePlayPause();
+          if (!next.isPlaying) {
+            player.setPlaying(false);
           }
         });
       } else {
         if (player.isPlaying != next.isPlaying) {
-          player.togglePlayPause();
+          player.setPlaying(next.isPlaying);
         }
         final driftMs =
             (player.position.inMilliseconds - expectedPos.inMilliseconds).abs();
