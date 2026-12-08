@@ -10,6 +10,65 @@ import '../services/room_service.dart';
 import 'progressive_artwork.dart';
 import 'spotify_ui.dart';
 
+class ProfileAvatar extends StatelessWidget {
+  const ProfileAvatar({
+    super.key,
+    this.avatarUrl,
+    required this.initials,
+    this.radius = 17,
+    this.fontSize,
+    this.backgroundColor = spotifyGreen,
+    this.foregroundColor = spotifyBlack,
+    this.fallbackIcon,
+  });
+
+  final String? avatarUrl;
+  final String initials;
+  final double radius;
+  final double? fontSize;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final IconData? fallbackIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = CircleAvatar(
+      radius: radius,
+      backgroundColor: backgroundColor,
+      child: fallbackIcon != null
+          ? Icon(
+              fallbackIcon,
+              size: radius * 1.12,
+              color: Colors.white,
+            )
+          : Text(
+              initials,
+              style: TextStyle(
+                color: foregroundColor,
+                fontWeight: FontWeight.w800,
+                fontSize: fontSize ?? radius * 0.76,
+              ),
+            ),
+    );
+    final url = avatarUrl?.trim();
+    if (url != null && url.isNotEmpty) {
+      final size = radius * 2;
+      return ClipOval(
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Image.network(
+            url,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => fallback,
+          ),
+        ),
+      );
+    }
+    return fallback;
+  }
+}
+
 class UserAvatar extends StatelessWidget {
   const UserAvatar({
     super.key,
@@ -28,42 +87,16 @@ class UserAvatar extends StatelessWidget {
       animation: AuthService.instance,
       builder: (context, _) {
         final user = AuthService.instance.currentUser;
-        final fallback = CircleAvatar(
+        return ProfileAvatar(
+          avatarUrl: user?.avatarUrl,
+          initials: user?.initials ?? 'U',
           radius: radius,
-          backgroundColor: user != null
-              ? spotifyGreen
-              : const Color(0xff444444),
-          child: user != null
-              ? Text(
-                  user.initials,
-                  style: TextStyle(
-                    color: spotifyBlack,
-                    fontWeight: FontWeight.w800,
-                    fontSize: fontSize ?? radius * 0.76,
-                  ),
-                )
-              : Icon(
-                  Icons.person,
-                  size: radius * 1.12,
-                  color: Colors.white,
-                ),
+          fontSize: fontSize,
+          backgroundColor:
+              user != null ? spotifyGreen : const Color(0xff444444),
+          foregroundColor: spotifyBlack,
+          fallbackIcon: user == null ? Icons.person : null,
         );
-        final url = user?.avatarUrl?.trim();
-        if (url != null && url.isNotEmpty) {
-          final size = radius * 2;
-          return ClipOval(
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: Image.network(
-                url,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => fallback,
-              ),
-            ),
-          );
-        }
-        return fallback;
       },
     );
     if (onTap == null) return avatar;

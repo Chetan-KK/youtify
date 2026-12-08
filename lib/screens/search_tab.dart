@@ -176,7 +176,7 @@ class _SearchTabState extends State<SearchTab> {
         SliverPadding(
           padding: EdgeInsets.only(
             top: 6,
-            bottom: (playlistCards.isEmpty && remainingSongs.isEmpty) ? 180 : 4,
+            bottom: (playlistCards.isEmpty && remainingSongs.isEmpty) ? 240 : 4,
           ),
           sliver: _buildSongSliver(firstSongs, 0),
         ),
@@ -187,7 +187,7 @@ class _SearchTabState extends State<SearchTab> {
               14,
               firstSongs.isNotEmpty ? 12 : 8,
               14,
-              remainingSongs.isEmpty ? 180 : 12,
+              remainingSongs.isEmpty ? 240 : 12,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -245,7 +245,7 @@ class _SearchTabState extends State<SearchTab> {
         ),
       if (remainingSongs.isNotEmpty)
         SliverPadding(
-          padding: const EdgeInsets.only(bottom: 180),
+          padding: const EdgeInsets.only(bottom: 240),
           sliver: _buildSongSliver(remainingSongs, 5),
         ),
     ];
@@ -500,7 +500,7 @@ class _SearchTabState extends State<SearchTab> {
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.only(bottom: 180),
+                  padding: const EdgeInsets.only(bottom: 240),
                   sliver: SliverList.builder(
                     itemCount: recents.length,
                     itemBuilder: (context, i) {
@@ -659,7 +659,7 @@ class _SearchTabState extends State<SearchTab> {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.only(bottom: 180),
+          padding: const EdgeInsets.only(bottom: 240),
           sliver: SliverList.builder(
             itemCount: widget.videos.length,
             itemBuilder: (context, i) {
@@ -923,7 +923,7 @@ class _PlaylistSearchResultsScreenState
                 ),
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.only(bottom: 140, top: 8),
+                    padding: const EdgeInsets.only(bottom: 220, top: 8),
                     child: _loadingMore
                         ? const Center(
                             child: SizedBox(

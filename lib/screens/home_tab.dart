@@ -190,7 +190,7 @@ class HomeTab extends StatelessWidget {
         )
       else
         SliverPadding(
-          padding: const EdgeInsets.only(bottom: 180),
+          padding: const EdgeInsets.only(bottom: 240),
           sliver: SliverList.builder(
             itemCount: videos.length,
             itemBuilder: (context, i) {

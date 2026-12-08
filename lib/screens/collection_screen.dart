@@ -945,7 +945,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                             return const TrackSkeletonRow();
                           }, childCount: visibleVideos.length + skeletonCount),
                         ),
-                      const SliverToBoxAdapter(child: SizedBox(height: 180)),
+                      const SliverToBoxAdapter(child: SizedBox(height: 240)),
                     ],
                   ),
                 ),

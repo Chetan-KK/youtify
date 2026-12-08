@@ -4,10 +4,12 @@ import '../models/media_models.dart';
 import '../screens/player_screen.dart';
 import '../screens/room_screen.dart';
 import '../services/artwork_color_service.dart';
+import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
 import '../services/player_service.dart';
 import '../services/room_service.dart';
 import '../services/user_playlists_service.dart';
+import 'media_tiles.dart';
 import 'progressive_artwork.dart';
 import 'spotify_ui.dart';
 
@@ -208,23 +210,23 @@ class CollapsedRoomBar extends StatelessWidget {
                   for (var i = 0; i < room.members.length; i++)
                     Padding(
                       padding: const EdgeInsets.only(left: 4),
-                      child: CircleAvatar(
+                      child: ProfileAvatar(
+                        avatarUrl: room.members[i].avatarUrl ??
+                            (room.members[i].id ==
+                                    AuthService.instance.currentUser?.id
+                                ? AuthService.instance.currentUser?.avatarUrl
+                                : null),
+                        initials: room.members[i].name.isNotEmpty
+                            ? room.members[i].name[0].toUpperCase()
+                            : '?',
                         radius: 12,
+                        fontSize: 10,
                         backgroundColor: room.members[i].isOwner
                             ? spotifyGreen
                             : const Color(0xff222222),
-                        child: Text(
-                          room.members[i].name.isNotEmpty
-                              ? room.members[i].name[0].toUpperCase()
-                              : '?',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: room.members[i].isOwner
-                                ? spotifyBlack
-                                : Colors.white,
-                          ),
-                        ),
+                        foregroundColor: room.members[i].isOwner
+                            ? spotifyBlack
+                            : Colors.white,
                       ),
                     ),
                 ],

@@ -205,7 +205,7 @@ class _LibraryTabState extends State<LibraryTab> {
           ),
           if (grid)
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 5, 16, 180),
+              padding: const EdgeInsets.fromLTRB(16, 5, 16, 240),
               sliver: SliverGrid.builder(
                 itemCount: loadingLibrary ? 4 : totalLibraryItems,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -283,7 +283,7 @@ class _LibraryTabState extends State<LibraryTab> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 180),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 240),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (context, i) {

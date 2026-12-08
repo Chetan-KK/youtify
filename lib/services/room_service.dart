@@ -21,16 +21,19 @@ class RoomMember {
     required this.id,
     required this.name,
     required this.isOwner,
+    this.avatarUrl,
   });
 
   final String id;
   final String name;
   final bool isOwner;
+  final String? avatarUrl;
 
   factory RoomMember.fromJson(Map<String, dynamic> json) => RoomMember(
     id: json['id'] as String? ?? '',
     name: json['name'] as String? ?? 'Listener',
     isOwner: json['isOwner'] == true,
+    avatarUrl: json['avatarUrl'] as String?,
   );
 }
 
@@ -151,6 +154,7 @@ class RoomService extends ChangeNotifier {
             'tracks': tracks.take(100).map((t) => t.toJson()).toList(),
             'initialIndex': initialIndex,
             'ownerName': AuthService.instance.currentUser?.name ?? 'Host',
+            'ownerAvatarUrl': AuthService.instance.currentUser?.avatarUrl,
           }),
         )
         .timeout(const Duration(seconds: 12));
@@ -207,6 +211,7 @@ class RoomService extends ChangeNotifier {
           body: jsonEncode({
             'clientId': clientId,
             'name': user?.name ?? 'Listener',
+            'avatarUrl': user?.avatarUrl,
           }),
         )
         .timeout(const Duration(seconds: 12));

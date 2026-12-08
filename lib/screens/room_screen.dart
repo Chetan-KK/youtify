@@ -8,6 +8,7 @@ import '../models/media_models.dart';
 import '../services/auth_service.dart';
 import '../services/player_service.dart';
 import '../services/room_service.dart';
+import '../widgets/media_tiles.dart';
 import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 
@@ -437,24 +438,26 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                   offset: Offset(i * -8.0, 0),
                                   child: Tooltip(
                                     message: room.members[i].name,
-                                    child: CircleAvatar(
+                                    child: ProfileAvatar(
+                                      avatarUrl: room.members[i].avatarUrl ??
+                                          (room.members[i].id ==
+                                                  AuthService
+                                                      .instance.currentUser?.id
+                                              ? AuthService.instance.currentUser
+                                                  ?.avatarUrl
+                                              : null),
+                                      initials: room.members[i].name.isNotEmpty
+                                          ? room.members[i].name[0]
+                                              .toUpperCase()
+                                          : '?',
                                       radius: 16,
+                                      fontSize: 12,
                                       backgroundColor: room.members[i].isOwner
                                           ? spotifyGreen
                                           : const Color(0xff444444),
-                                      child: Text(
-                                        room.members[i].name.isNotEmpty
-                                            ? room.members[i].name[0]
-                                                  .toUpperCase()
-                                            : '?',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                          color: room.members[i].isOwner
-                                              ? spotifyBlack
-                                              : Colors.white,
-                                        ),
-                                      ),
+                                      foregroundColor: room.members[i].isOwner
+                                          ? spotifyBlack
+                                          : Colors.white,
                                     ),
                                   ),
                                 ),
