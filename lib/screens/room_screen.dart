@@ -19,9 +19,13 @@ Future<void> startListeningRoom(
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
   try {
-    await RoomService.instance.createRoom(title: title, tracks: tracks);
+    final created = await RoomService.instance.createRoom(
+      title: title,
+      tracks: tracks,
+    );
     if (!navigator.mounted) return;
-    navigator.push(MaterialPageRoute<void>(builder: (_) => const RoomScreen()));
+    showRoomSheet(navigator.context);
+    await showInviteRoomSheet(navigator.context, created);
   } on RoomException catch (e) {
     messenger
       ..hideCurrentSnackBar()
@@ -31,6 +35,77 @@ Future<void> startListeningRoom(
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('Could not create room.')));
   }
+}
+
+Future<void> showInviteRoomSheet(BuildContext context, RoomState room) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    useSafeArea: true,
+    backgroundColor: const Color(0xff1e1e1e),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 22),
+            const Text(
+              'Invite friends to your Room',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: room.code));
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(content: Text('Copied room code: ${room.code}')),
+                  );
+              },
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              label: Text(
+                'Copy code · ${room.code}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14.5,
+                  letterSpacing: 0.6,
+                ),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: spotifyGreen,
+                foregroundColor: spotifyBlack,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 13,
+                ),
+                shape: const StadiumBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 Future<void> showJoinRoomDialog(BuildContext context) async {
@@ -44,6 +119,23 @@ Future<void> showJoinRoomDialog(BuildContext context) async {
       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
     ),
     builder: (_) => const _JoinRoomSheet(),
+  );
+}
+
+Future<void> showRoomSheet(BuildContext context) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: const Color(0xff161616),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
+    builder: (_) => const FractionallySizedBox(
+      heightFactor: 0.92,
+      child: _RoomPanelSheet(),
+    ),
   );
 }
 
@@ -75,7 +167,7 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
       if (!mounted) return;
       final nav = Navigator.of(context, rootNavigator: true);
       Navigator.pop(context);
-      nav.push(MaterialPageRoute<void>(builder: (_) => const RoomScreen()));
+      showRoomSheet(nav.context);
     } on RoomException catch (e) {
       if (mounted) {
         setState(() {
@@ -206,15 +298,15 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
   }
 }
 
-class RoomScreen extends StatefulWidget {
-  const RoomScreen({super.key});
+class _RoomPanelSheet extends StatefulWidget {
+  const _RoomPanelSheet();
 
   @override
-  State<RoomScreen> createState() => _RoomScreenState();
+  State<_RoomPanelSheet> createState() => _RoomPanelSheetState();
 }
 
-class _RoomScreenState extends State<RoomScreen> {
-  double? _draggingSeekMs;
+class _RoomPanelSheetState extends State<_RoomPanelSheet> {
+  bool _editing = false;
   bool _handledEnded = false;
 
   @override
@@ -231,28 +323,12 @@ class _RoomScreenState extends State<RoomScreen> {
 
   void _onRoomChanged() {
     if (!mounted || _handledEnded) return;
-    final service = RoomService.instance;
-    if (!service.inRoom) {
+    if (!RoomService.instance.inRoom) {
       _handledEnded = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) Navigator.of(context).maybePop();
       });
     }
-  }
-
-  String _formatDuration(Duration d) {
-    final total = d.inSeconds < 0 ? 0 : d.inSeconds;
-    final mins = total ~/ 60;
-    final secs = (total % 60).toString().padLeft(2, '0');
-    return '$mins:$secs';
-  }
-
-  Future<void> _copyRoomCode(String code) async {
-    await Clipboard.setData(ClipboardData(text: code));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Copied room ID: $code')));
   }
 
   Future<void> _openAddSongSheet() async {
@@ -291,7 +367,7 @@ class _RoomScreenState extends State<RoomScreen> {
               backgroundColor: Colors.redAccent,
               foregroundColor: Colors.white,
             ),
-            child: Text(isOwner ? 'End room' : 'Leave'),
+            child: Text(isOwner ? 'End' : 'Leave'),
           ),
         ],
       ),
@@ -312,498 +388,251 @@ class _RoomScreenState extends State<RoomScreen> {
       builder: (context, _) {
         final room = RoomService.instance.room;
         if (room == null) {
-          return const Scaffold(
-            backgroundColor: spotifyBlack,
-            body: Center(
-              child: CircularProgressIndicator(color: spotifyGreen),
-            ),
+          return const Center(
+            child: CircularProgressIndicator(color: spotifyGreen),
           );
         }
 
         final isOwner = RoomService.instance.isOwner;
-        final currentTrack = room.currentTrack;
         final player = PlayerService.instance;
         final isBufferingOrLoading =
             player.currentVideo != null &&
             (player.isLoading || player.isBuffering);
-        final totalMs = player.duration.inMilliseconds > 0
-            ? player.duration.inMilliseconds.toDouble()
-            : 1.0;
-        final currentMs = (_draggingSeekMs ??
-                (isOwner
-                    ? player.position.inMilliseconds.toDouble()
-                    : player.position.inMilliseconds.toDouble()))
-            .clamp(0.0, totalMs);
 
-        return Scaffold(
-          backgroundColor: spotifyBlack,
-          body: SafeArea(
-            child: CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                    child: Row(
+        return SafeArea(
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "${room.ownerName}'s Room",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
                       children: [
-                        IconButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.arrow_back),
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: InkWell(
-                            onTap: () => _copyRoomCode(room.code),
-                            borderRadius: BorderRadius.circular(20),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xff242424),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: spotifyGreen.withValues(alpha: 0.45),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(
-                                    Icons.graphic_eq,
-                                    size: 15,
-                                    color: spotifyGreen,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      room.code,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13.5,
-                                        letterSpacing: 1.5,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  const Icon(
-                                    Icons.copy_rounded,
-                                    size: 14,
-                                    color: spotifyMuted,
-                                  ),
-                                ],
-                              ),
+                        InkWell(
+                          onTap: () => showInviteRoomSheet(context, room),
+                          borderRadius: BorderRadius.circular(18),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: const BoxDecoration(
+                              color: Color(0xff2c2c2c),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.add,
+                              size: 20,
+                              color: Colors.white,
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xff242424),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
+                        Expanded(
                           child: Row(
-                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(
-                                Icons.people_alt_rounded,
-                                size: 15,
-                                color: spotifyGreen,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                '${room.members.length}/${room.maxMembers}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                              for (var i = 0; i < room.members.length; i++)
+                                Transform.translate(
+                                  offset: Offset(i * -8.0, 0),
+                                  child: Tooltip(
+                                    message: room.members[i].name,
+                                    child: CircleAvatar(
+                                      radius: 16,
+                                      backgroundColor: room.members[i].isOwner
+                                          ? spotifyGreen
+                                          : const Color(0xff444444),
+                                      child: Text(
+                                        room.members[i].name.isNotEmpty
+                                            ? room.members[i].name[0]
+                                                  .toUpperCase()
+                                            : '?',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: room.members[i].isOwner
+                                              ? spotifyBlack
+                                              : Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              if (room.members.length > 1)
+                                Transform.translate(
+                                  offset: Offset(
+                                    (room.members.length - 1) * -6.0,
+                                    0,
+                                  ),
+                                  child: Text(
+                                    '${room.members.length}/${room.maxMembers}',
+                                    style: const TextStyle(
+                                      color: spotifyMuted,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
-                        IconButton(
+                        TextButton(
                           onPressed: () => _confirmLeaveOrEnd(isOwner),
-                          tooltip: isOwner ? 'End room' : 'Leave room',
-                          icon: Icon(
-                            isOwner ? Icons.power_settings_new : Icons.logout,
-                            color: Colors.redAccent,
-                            size: 21,
+                          style: TextButton.styleFrom(
+                            backgroundColor: const Color(0xff2a2a2a),
+                            foregroundColor: Colors.redAccent,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
+                            minimumSize: Size.zero,
+                            shape: const StadiumBorder(),
+                          ),
+                          child: Text(
+                            isOwner ? 'End' : 'Leave',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
+                  ],
                 ),
-                SliverToBoxAdapter(
-                  child: Container(
-                    margin: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xff25352c), Color(0xff181818)],
-                      ),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: SizedBox(
-                                width: 72,
-                                height: 72,
-                                child: currentTrack != null
-                                    ? ProgressiveArtwork(
-                                        url: currentTrack.resolvedArtworkUrl,
-                                        fit: BoxFit.cover,
-                                      )
-                                    : Container(color: const Color(0xff282828)),
-                              ),
+              ),
+              const Divider(color: Color(0xff282828), height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Queue',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
                             ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    room.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    currentTrack?.title ?? 'No track',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: spotifyGreen,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Row(
-                                    children: [
-                                      if (isBufferingOrLoading) ...[
-                                        const SizedBox(
-                                          width: 11,
-                                          height: 11,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 1.8,
-                                            color: spotifyGreen,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                      ],
-                                      Expanded(
-                                        child: Text(
-                                          isBufferingOrLoading
-                                              ? 'Loading song...'
-                                              : 'Host: ${room.ownerName} · ${isOwner ? 'You control playback' : 'Synced with host'}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: isBufferingOrLoading
-                                                ? spotifyGreen
-                                                : spotifyMuted,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 3,
-                            thumbShape: RoundSliderThumbShape(
-                              enabledThumbRadius: isOwner ? 6 : 0,
-                            ),
-                            overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 12,
-                            ),
-                            activeTrackColor: spotifyGreen,
-                            inactiveTrackColor: Colors.white24,
-                            thumbColor: Colors.white,
                           ),
-                          child: Slider(
-                            value: currentMs,
-                            min: 0,
-                            max: totalMs,
-                            onChanged: isOwner
-                                ? (v) => setState(() => _draggingSeekMs = v)
-                                : null,
-                            onChangeEnd: isOwner
-                                ? (v) {
-                                    setState(() => _draggingSeekMs = null);
-                                    RoomService.instance.ownerSeekTo(
-                                      Duration(milliseconds: v.round()),
-                                    );
-                                  }
-                                : null,
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                _formatDuration(
-                                  Duration(milliseconds: currentMs.round()),
-                                ),
-                                style: const TextStyle(
-                                  color: spotifyMuted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                              Text(
-                                _formatDuration(player.duration),
-                                style: const TextStyle(
-                                  color: spotifyMuted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (isOwner) ...[
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 2),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              IconButton(
-                                onPressed: room.currentIndex > 0
-                                    ? () => RoomService.instance.ownerPlayAt(
-                                        room.currentIndex - 1,
-                                      )
-                                    : null,
-                                icon: const Icon(
-                                  Icons.skip_previous_rounded,
-                                  size: 32,
+                              if (isBufferingOrLoading) ...[
+                                const SizedBox(
+                                  width: 11,
+                                  height: 11,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    color: spotifyGreen,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              FilledButton(
-                                onPressed:
-                                    RoomService.instance.ownerTogglePlayPause,
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: spotifyGreen,
-                                  foregroundColor: spotifyBlack,
-                                  shape: const CircleBorder(),
-                                  padding: const EdgeInsets.all(14),
-                                ),
-                                child: isBufferingOrLoading
-                                    ? const SizedBox(
-                                        width: 24,
-                                        height: 24,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.5,
-                                          color: spotifyBlack,
-                                        ),
-                                      )
-                                    : Icon(
-                                        player.isPlaying
-                                            ? Icons.pause_rounded
-                                            : Icons.play_arrow_rounded,
-                                        size: 28,
-                                      ),
-                              ),
-                              const SizedBox(width: 12),
-                              IconButton(
-                                onPressed:
-                                    room.currentIndex < room.queue.length - 1
-                                    ? () => RoomService.instance.ownerPlayAt(
-                                        room.currentIndex + 1,
-                                      )
-                                    : null,
-                                icon: const Icon(
-                                  Icons.skip_next_rounded,
-                                  size: 32,
+                                const SizedBox(width: 6),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  isBufferingOrLoading
+                                      ? 'Loading song...'
+                                      : 'Playing ${room.title}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: isBufferingOrLoading
+                                        ? spotifyGreen
+                                        : spotifyMuted,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 6, 14, 8),
-                    child: Row(
-                      children: [
-                        Text(
-                          'Room Queue (${room.queue.length})',
+                    if (isOwner)
+                      TextButton(
+                        onPressed: () => setState(() => _editing = !_editing),
+                        style: TextButton.styleFrom(
+                          backgroundColor: _editing
+                              ? spotifyGreen.withValues(alpha: 0.2)
+                              : const Color(0xff2a2a2a),
+                          foregroundColor:
+                              _editing ? spotifyGreen : Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 7,
+                          ),
+                          minimumSize: Size.zero,
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Text(
+                          _editing ? 'Done' : 'Edit',
                           style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
                           ),
                         ),
-                        const Spacer(),
-                        if (isOwner)
-                          TextButton.icon(
-                            onPressed: _openAddSongSheet,
-                            icon: const Icon(
-                              Icons.add,
-                              size: 18,
-                              color: spotifyGreen,
-                            ),
-                            label: const Text(
-                              'Add song',
-                              style: TextStyle(
-                                color: spotifyGreen,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                      ),
+                  ],
                 ),
-                SliverPadding(
-                  padding: const EdgeInsets.only(bottom: 120),
-                  sliver: isOwner
-                      ? SliverReorderableList(
-                          itemCount: room.queue.length,
-                          onReorderItem: (oldIndex, newIndex) async {
-                            try {
-                              await RoomService.instance.ownerReorderTrack(
-                                oldIndex,
-                                newIndex,
-                              );
-                            } on RoomException catch (e) {
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context)
-                                ..hideCurrentSnackBar()
-                                ..showSnackBar(
-                                  SnackBar(content: Text(e.message)),
-                                );
-                            }
-                          },
-                          itemBuilder: (context, i) {
-                            final track = room.queue[i];
-                            final isCurrent = i == room.currentIndex;
-                            return Material(
-                              key: ValueKey('room_track_${track.id}_$i'),
-                              color: Colors.transparent,
-                              child: ListTile(
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 2,
-                                ),
-                                onTap: () => RoomService.instance.ownerPlayAt(i),
-                                leading: ClipRRect(
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: SizedBox(
-                                    width: 48,
-                                    height: 48,
-                                    child: ProgressiveArtwork(
-                                      url: track.resolvedArtworkUrl,
-                                      fit: BoxFit.cover,
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  track.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color:
-                                        isCurrent ? spotifyGreen : Colors.white,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  track.artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: spotifyMuted,
-                                  ),
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (room.queue.length > 1)
-                                      IconButton(
-                                        icon: const Icon(
-                                          Icons.remove_circle_outline,
-                                          color: spotifyMuted,
-                                          size: 20,
-                                        ),
-                                        onPressed: () async {
-                                          try {
-                                            await RoomService.instance
-                                                .ownerRemoveTrack(i);
-                                          } on RoomException catch (e) {
-                                            if (!context.mounted) return;
-                                            ScaffoldMessenger.of(context)
-                                              ..hideCurrentSnackBar()
-                                              ..showSnackBar(
-                                                SnackBar(
-                                                  content: Text(e.message),
-                                                ),
-                                              );
-                                          }
-                                        },
-                                      ),
-                                    ReorderableDragStartListener(
-                                      index: i,
-                                      child: const Padding(
-                                        padding: EdgeInsets.all(6),
-                                        child: Icon(
-                                          Icons.drag_handle,
-                                          color: spotifyMuted,
-                                          size: 22,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+              ),
+              Expanded(
+                child: isOwner
+                    ? ReorderableListView.builder(
+                        buildDefaultDragHandles: false,
+                        itemCount: room.queue.length,
+                        onReorderItem: (oldIndex, newIndex) async {
+                          try {
+                            await RoomService.instance.ownerReorderTrack(
+                              oldIndex,
+                              newIndex,
                             );
-                          },
-                        )
-                      : SliverList.builder(
-                          itemCount: room.queue.length,
-                          itemBuilder: (context, i) {
-                            final track = room.queue[i];
-                            final isCurrent = i == room.currentIndex;
-                            return ListTile(
+                          } on RoomException catch (e) {
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                SnackBar(content: Text(e.message)),
+                              );
+                          }
+                        },
+                        itemBuilder: (context, i) {
+                          final track = room.queue[i];
+                          final isCurrent = i == room.currentIndex;
+                          return Material(
+                            key: ValueKey('room_track_${track.id}_$i'),
+                            color: Colors.transparent,
+                            child: ListTile(
                               contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
+                                horizontal: 18,
                                 vertical: 2,
                               ),
+                              onTap: () => RoomService.instance.ownerPlayAt(i),
                               leading: ClipRRect(
                                 borderRadius: BorderRadius.circular(4),
                                 child: SizedBox(
-                                  width: 48,
-                                  height: 48,
+                                  width: 46,
+                                  height: 46,
                                   child: ProgressiveArtwork(
                                     url: track.resolvedArtworkUrl,
                                     fit: BoxFit.cover,
@@ -830,24 +659,218 @@ class _RoomScreenState extends State<RoomScreen> {
                                   color: spotifyMuted,
                                 ),
                               ),
-                              trailing: isCurrent
-                                  ? const Icon(
-                                      Icons.graphic_eq,
-                                      color: spotifyGreen,
-                                      size: 20,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_editing && room.queue.length > 1)
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.remove_circle_outline,
+                                        color: Colors.redAccent,
+                                        size: 20,
+                                      ),
+                                      onPressed: () async {
+                                        try {
+                                          await RoomService.instance
+                                              .ownerRemoveTrack(i);
+                                        } on RoomException catch (e) {
+                                          if (!context.mounted) return;
+                                          ScaffoldMessenger.of(context)
+                                            ..hideCurrentSnackBar()
+                                            ..showSnackBar(
+                                              SnackBar(
+                                                content: Text(e.message),
+                                              ),
+                                            );
+                                        }
+                                      },
                                     )
-                                  : null,
-                            );
-                          },
+                                  else if (isCurrent)
+                                    InkWell(
+                                      onTap: RoomService
+                                          .instance
+                                          .ownerTogglePlayPause,
+                                      customBorder: const CircleBorder(),
+                                      child: Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: const BoxDecoration(
+                                          color: Colors.white,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: isBufferingOrLoading
+                                            ? const SizedBox(
+                                                width: 16,
+                                                height: 16,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: spotifyBlack,
+                                                    ),
+                                              )
+                                            : Icon(
+                                                player.isPlaying
+                                                    ? Icons.pause_rounded
+                                                    : Icons.play_arrow_rounded,
+                                                color: spotifyBlack,
+                                                size: 20,
+                                              ),
+                                      ),
+                                    ),
+                                  if (!isCurrent || _editing)
+                                    ReorderableDragStartListener(
+                                      index: i,
+                                      child: const Padding(
+                                        padding: EdgeInsets.only(left: 8),
+                                        child: Icon(
+                                          Icons.drag_handle,
+                                          color: spotifyMuted,
+                                          size: 22,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      )
+                    : ListView.builder(
+                        itemCount: room.queue.length,
+                        itemBuilder: (context, i) {
+                          final track = room.queue[i];
+                          final isCurrent = i == room.currentIndex;
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 2,
+                            ),
+                            leading: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: SizedBox(
+                                width: 46,
+                                height: 46,
+                                child: ProgressiveArtwork(
+                                  url: track.resolvedArtworkUrl,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                            ),
+                            title: Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: isCurrent ? spotifyGreen : Colors.white,
+                              ),
+                            ),
+                            subtitle: Text(
+                              track.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: spotifyMuted,
+                              ),
+                            ),
+                            trailing: isCurrent
+                                ? const Icon(
+                                    Icons.graphic_eq,
+                                    color: spotifyGreen,
+                                    size: 20,
+                                  )
+                                : null,
+                          );
+                        },
+                      ),
+              ),
+              if (isOwner)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _RoomBottomTile(
+                          icon: Icons.shuffle,
+                          label: 'Shuffle',
+                          active: player.isShuffle,
+                          onTap: player.toggleShuffle,
                         ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _RoomBottomTile(
+                          icon: Icons.repeat,
+                          label: 'Repeat',
+                          active: player.isRepeat,
+                          onTap: player.toggleRepeat,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _RoomBottomTile(
+                          icon: Icons.add_circle_outline,
+                          label: 'Add songs',
+                          active: false,
+                          onTap: _openAddSongSheet,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
+            ],
           ),
         );
       },
     );
   }
+}
+
+class _RoomBottomTile extends StatelessWidget {
+  const _RoomBottomTile({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: const Color(0xff262626),
+    borderRadius: BorderRadius.circular(10),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: active ? spotifyGreen : Colors.white),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: active ? spotifyGreen : Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _RoomAddSongSheet extends StatefulWidget {

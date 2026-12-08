@@ -634,6 +634,22 @@ class PlayerService extends ChangeNotifier {
     _persistState(force: true);
   }
 
+  void updateQueueOrder(List<Video> newQueue, {int? currentIndex}) {
+    if (newQueue.isEmpty) return;
+    _queue = List<Video>.from(newQueue);
+    if (currentIndex != null &&
+        currentIndex >= 0 &&
+        currentIndex < _queue.length) {
+      _currentIndex = currentIndex;
+    } else if (_currentVideo != null) {
+      final found = _queue.indexWhere((t) => t.id == _currentVideo!.id);
+      if (found >= 0) _currentIndex = found;
+    }
+    notifyListeners();
+    _syncNotification();
+    _persistState(force: true);
+  }
+
   void playFromQueueIndex(int index) {
     if (index < 0 || index >= _queue.length) return;
     _needsRestoreLoad = false;

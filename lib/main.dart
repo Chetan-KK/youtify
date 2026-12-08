@@ -499,6 +499,30 @@ class _YoutifyShellState extends State<YoutifyShell> {
 
   void play(Video video, {List<Video>? queue, String? queueTitle}) {
     FocusManager.instance.primaryFocus?.unfocus();
+    if (RoomService.instance.inRoom) {
+      if (RoomService.instance.isOwner) {
+        setState(() {
+          activeVideo = video;
+          recent.removeWhere((item) => item.id == video.id);
+          recent.insert(0, video);
+        });
+        RoomService.instance.ownerPlayExternal(
+          video,
+          queue: queue,
+          title: queueTitle,
+        );
+        Navigator.of(context).push(PlayerScreen.route());
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Only the host can change songs in this room.'),
+            ),
+          );
+      }
+      return;
+    }
     setState(() {
       activeVideo = video;
       recent.removeWhere((item) => item.id == video.id);
@@ -628,6 +652,10 @@ class _YoutifyShellState extends State<YoutifyShell> {
                   title: const Text('Add to queue'),
                   onTap: () {
                     PlayerService.instance.addToQueue(video);
+                    if (RoomService.instance.inRoom &&
+                        RoomService.instance.isOwner) {
+                      RoomService.instance.ownerAddTrack(video);
+                    }
                     Navigator.pop(context);
                     ScaffoldMessenger.of(this.context)
                       ..hideCurrentSnackBar()
@@ -4084,6 +4112,90 @@ class _MiniPlayer extends StatelessWidget {
   );
 }
 
+class _CollapsedRoomBar extends StatelessWidget {
+  const _CollapsedRoomBar();
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: Listenable.merge([
+      RoomService.instance,
+      PlayerService.instance,
+    ]),
+    builder: (context, _) {
+      final room = RoomService.instance.room;
+      if (room == null) return const SizedBox.shrink();
+      final player = PlayerService.instance;
+      final isLoading =
+          player.currentVideo != null &&
+          (player.isLoading || player.isBuffering);
+
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+        child: Material(
+          color: const Color(0xff354650),
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            onTap: () => showRoomSheet(context),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  if (isLoading) ...[
+                    const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: green,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Text(
+                      "${room.ownerName}'s Room",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  for (var i = 0; i < room.members.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: CircleAvatar(
+                        radius: 12,
+                        backgroundColor: room.members[i].isOwner
+                            ? green
+                            : const Color(0xff222222),
+                        child: Text(
+                          room.members[i].name.isNotEmpty
+                              ? room.members[i].name[0].toUpperCase()
+                              : '?',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: room.members[i].isOwner
+                                ? black
+                                : Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class _AppBottomBar extends StatelessWidget {
   const _AppBottomBar({
     required this.selectedTab,
@@ -4113,6 +4225,7 @@ class _AppBottomBar extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        const _CollapsedRoomBar(),
         const _MiniPlayer(),
         if (showNav)
           NavigationBarTheme(
@@ -5012,6 +5125,9 @@ class _TrackRow extends StatelessWidget {
       return _SwipeToQueueTile(
         onQueue: () {
           PlayerService.instance.addToQueue(video);
+          if (RoomService.instance.inRoom && RoomService.instance.isOwner) {
+            RoomService.instance.ownerAddTrack(video);
+          }
           ScaffoldMessenger.of(context)
             ..hideCurrentSnackBar()
             ..showSnackBar(

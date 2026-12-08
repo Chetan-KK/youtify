@@ -61,10 +61,9 @@ class RoomState {
   final int maxMembers;
   final List<RoomMember> members;
 
-  Video? get currentTrack =>
-      (currentIndex >= 0 && currentIndex < queue.length)
-          ? queue[currentIndex]
-          : null;
+  Video? get currentTrack => (currentIndex >= 0 && currentIndex < queue.length)
+      ? queue[currentIndex]
+      : null;
 
   factory RoomState.fromJson(Map<String, dynamic> json) => RoomState(
     code: json['code'] as String? ?? '',
@@ -112,8 +111,7 @@ class RoomService extends ChangeNotifier {
   RoomState? get room => _room;
   bool get inRoom => _room != null;
   bool get isOwner =>
-      _room != null &&
-      AuthService.instance.currentUser?.id == _room!.ownerId;
+      _room != null && AuthService.instance.currentUser?.id == _room!.ownerId;
   String? get endedMessage => _endedMessage;
 
   String? consumeEndedMessage() {
@@ -159,9 +157,7 @@ class RoomService extends ChangeNotifier {
 
     final data = _decodeJson(response.body);
     if (response.statusCode != 201) {
-      throw RoomException(
-        data['error'] as String? ?? 'Could not create room.',
-      );
+      throw RoomException(data['error'] as String? ?? 'Could not create room.');
     }
 
     final created = RoomState.fromJson(data['room'] as Map<String, dynamic>);
@@ -217,9 +213,7 @@ class RoomService extends ChangeNotifier {
 
     final data = _decodeJson(response.body);
     if (response.statusCode != 200) {
-      throw RoomException(
-        data['error'] as String? ?? 'Could not join room.',
-      );
+      throw RoomException(data['error'] as String? ?? 'Could not join room.');
     }
 
     final joined = RoomState.fromJson(data['room'] as Map<String, dynamic>);
@@ -257,7 +251,9 @@ class RoomService extends ChangeNotifier {
     notifyListeners();
 
     if (active == null) return;
-    await PlayerService.instance.stop();
+    if (!wasOwner) {
+      await PlayerService.instance.stop();
+    }
     final base = AuthService.instance.apiBaseUrl;
     final token = AuthService.instance.token;
     if (base.isEmpty) return;
@@ -328,15 +324,13 @@ class RoomService extends ChangeNotifier {
       _lastOwnerPlaying = player.isPlaying;
       _lastOwnerPosMs = posMs;
       _lastOwnerPosAt = now;
-      _pushOwnerState(
-        isPlaying: player.isPlaying,
-        positionMs: posMs,
-      );
+      _pushOwnerState(isPlaying: player.isPlaying, positionMs: posMs);
       return;
     }
 
-    final elapsedMs =
-        player.isPlaying ? now.difference(_lastOwnerPosAt).inMilliseconds : 0;
+    final elapsedMs = player.isPlaying
+        ? now.difference(_lastOwnerPosAt).inMilliseconds
+        : 0;
     final expectedMs = _lastOwnerPosMs + elapsedMs;
     if ((posMs - expectedMs).abs() > 2500) {
       _lastOwnerPosMs = posMs;
@@ -407,10 +401,9 @@ class RoomService extends ChangeNotifier {
       if (active == null || !isOwner) return;
       final player = PlayerService.instance;
       final currentId = player.currentVideo?.id;
-      final idx =
-          currentId != null
-              ? active.queue.indexWhere((t) => t.id == currentId)
-              : active.currentIndex;
+      final idx = currentId != null
+          ? active.queue.indexWhere((t) => t.id == currentId)
+          : active.currentIndex;
       if (idx >= 0 &&
           (idx != active.currentIndex ||
               player.isPlaying != active.isPlaying ||
@@ -513,6 +506,10 @@ class RoomService extends ChangeNotifier {
       throw RoomException(data['error'] as String? ?? 'Could not add song.');
     }
     _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    PlayerService.instance.updateQueueOrder(
+      _room!.queue,
+      currentIndex: _room!.currentIndex,
+    );
     notifyListeners();
   }
 
@@ -534,11 +531,13 @@ class RoomService extends ChangeNotifier {
         .timeout(const Duration(seconds: 10));
     final data = _decodeJson(response.body);
     if (response.statusCode != 200) {
-      throw RoomException(
-        data['error'] as String? ?? 'Could not remove song.',
-      );
+      throw RoomException(data['error'] as String? ?? 'Could not remove song.');
     }
     _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    PlayerService.instance.updateQueueOrder(
+      _room!.queue,
+      currentIndex: _room!.currentIndex,
+    );
     notifyListeners();
   }
 
@@ -559,10 +558,9 @@ class RoomService extends ChangeNotifier {
     final currentId = active.currentTrack?.id;
     final moved = updatedQueue.removeAt(oldIndex);
     updatedQueue.insert(newIndex, moved);
-    final nextCurrent =
-        currentId != null
-            ? updatedQueue.indexWhere((t) => t.id == currentId)
-            : active.currentIndex;
+    final nextCurrent = currentId != null
+        ? updatedQueue.indexWhere((t) => t.id == currentId)
+        : active.currentIndex;
 
     _room = RoomState(
       code: active.code,
@@ -577,6 +575,10 @@ class RoomService extends ChangeNotifier {
       maxMembers: active.maxMembers,
       members: active.members,
     );
+    PlayerService.instance.updateQueueOrder(
+      updatedQueue,
+      currentIndex: _room!.currentIndex,
+    );
     notifyListeners();
 
     final response = await http
@@ -586,10 +588,7 @@ class RoomService extends ChangeNotifier {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $token',
           },
-          body: jsonEncode({
-            'oldIndex': oldIndex,
-            'newIndex': newIndex,
-          }),
+          body: jsonEncode({'oldIndex': oldIndex, 'newIndex': newIndex}),
         )
         .timeout(const Duration(seconds: 10));
     final data = _decodeJson(response.body);
@@ -599,10 +598,79 @@ class RoomService extends ChangeNotifier {
       );
     }
     _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    PlayerService.instance.updateQueueOrder(
+      _room!.queue,
+      currentIndex: _room!.currentIndex,
+    );
     notifyListeners();
   }
 
+  Future<void> ownerPlayExternal(
+    Video video, {
+    List<Video>? queue,
+    String? title,
+  }) async {
+    final active = _room;
+    if (active == null || !isOwner) return;
+    final nextQueue = <Video>[];
+    final seen = <String>{};
+    for (final item in (queue != null && queue.isNotEmpty ? queue : [video])) {
+      if (item.id.isNotEmpty && seen.add(item.id)) {
+        nextQueue.add(item);
+        if (nextQueue.length >= 100) break;
+      }
+    }
+    var idx = nextQueue.indexWhere((t) => t.id == video.id);
+    if (idx < 0) {
+      nextQueue.insert(0, video);
+      idx = 0;
+    }
+    final nextTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
+        : video.title;
+
+    _suppressOwnerListener = true;
+    try {
+      _room = RoomState(
+        code: active.code,
+        title: nextTitle,
+        ownerId: active.ownerId,
+        ownerName: active.ownerName,
+        queue: nextQueue,
+        currentIndex: idx,
+        isPlaying: true,
+        positionMs: 0,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+        maxMembers: active.maxMembers,
+        members: active.members,
+      );
+      notifyListeners();
+      PlayerService.instance.playTrack(
+        video,
+        queue: nextQueue,
+        queueTitle: 'Room ${active.code}',
+      );
+      _lastOwnerVideoId = video.id;
+      _lastOwnerPlaying = true;
+      _lastOwnerPosMs = 0;
+      _lastOwnerPosAt = DateTime.now();
+    } finally {
+      _suppressOwnerListener = false;
+    }
+
+    await _pushOwnerState(
+      title: nextTitle,
+      queue: nextQueue,
+      currentIndex: idx,
+      isPlaying: true,
+      positionMs: 0,
+      forceSeek: true,
+    );
+  }
+
   Future<void> _pushOwnerState({
+    String? title,
+    List<Video>? queue,
     int? currentIndex,
     bool? isPlaying,
     int? positionMs,
@@ -622,6 +690,8 @@ class RoomService extends ChangeNotifier {
               'Authorization': 'Bearer $token',
             },
             body: jsonEncode({
+              'title': ?title,
+              if (queue != null) 'queue': queue.map((t) => t.toJson()).toList(),
               'currentIndex': ?currentIndex,
               'isPlaying': ?isPlaying,
               'positionMs': ?positionMs,
@@ -645,9 +715,8 @@ class RoomService extends ChangeNotifier {
 
     final client = http.Client();
     _sseClient = client;
-    final uri = Uri.parse(
-      '$base/rooms/$code/events',
-    ).replace(queryParameters: {'memberId': memberId});
+    final uri = Uri.parse('$base/rooms/$code/events')
+        .replace(queryParameters: {'memberId': memberId});
     final request = http.Request('GET', uri)
       ..headers['Accept'] = 'text/event-stream';
 
@@ -661,24 +730,26 @@ class RoomService extends ChangeNotifier {
           _sseSub = streamed.stream
               .transform(utf8.decoder)
               .transform(const LineSplitter())
-              .listen((line) {
-                if (line.isEmpty) {
-                  if (dataLines.isNotEmpty) {
-                    _handleSseEvent(currentEvent, dataLines.join('\n'));
+              .listen(
+                (line) {
+                  if (line.isEmpty) {
+                    if (dataLines.isNotEmpty) {
+                      _handleSseEvent(currentEvent, dataLines.join('\n'));
+                    }
+                    currentEvent = 'message';
+                    dataLines.clear();
+                    return;
                   }
-                  currentEvent = 'message';
-                  dataLines.clear();
-                  return;
-                }
-                if (line.startsWith(':')) return;
-                if (line.startsWith('event:')) {
-                  currentEvent = line.substring(6).trim();
-                } else if (line.startsWith('data:')) {
-                  dataLines.add(line.substring(5).trim());
-                }
-              },
-              onDone: () => _scheduleSseReconnect(code, memberId),
-              onError: (_) => _scheduleSseReconnect(code, memberId));
+                  if (line.startsWith(':')) return;
+                  if (line.startsWith('event:')) {
+                    currentEvent = line.substring(6).trim();
+                  } else if (line.startsWith('data:')) {
+                    dataLines.add(line.substring(5).trim());
+                  }
+                },
+                onDone: () => _scheduleSseReconnect(code, memberId),
+                onError: (_) => _scheduleSseReconnect(code, memberId),
+              );
         })
         .catchError((_) => _scheduleSseReconnect(code, memberId));
   }
@@ -743,6 +814,7 @@ class RoomService extends ChangeNotifier {
           }
         });
       } else {
+        player.updateQueueOrder(next.queue, currentIndex: next.currentIndex);
         if (player.isPlaying != next.isPlaying) {
           player.setPlaying(next.isPlaying);
         }

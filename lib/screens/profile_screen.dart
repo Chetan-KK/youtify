@@ -29,38 +29,10 @@ class UserProfileScreen extends StatefulWidget {
 
 class _UserProfileScreenState extends State<UserProfileScreen> {
   Future<void> _editName(String currentName) async {
-    final controller = TextEditingController(text: currentName);
     final saved = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: spotifySurface,
-        title: const Text('Edit display name'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            hintText: 'Your name',
-            hintStyle: TextStyle(color: spotifyMuted),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            style: FilledButton.styleFrom(
-              backgroundColor: spotifyGreen,
-              foregroundColor: spotifyBlack,
-            ),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (_) => _EditDisplayNameDialog(initialName: currentName),
     );
-    controller.dispose();
     if (saved == null || saved.length < 2) return;
     try {
       await AuthService.instance.updateName(saved);
@@ -392,5 +364,53 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
         ),
       );
     },
+  );
+}
+
+class _EditDisplayNameDialog extends StatefulWidget {
+  const _EditDisplayNameDialog({required this.initialName});
+  final String initialName;
+
+  @override
+  State<_EditDisplayNameDialog> createState() => _EditDisplayNameDialogState();
+}
+
+class _EditDisplayNameDialogState extends State<_EditDisplayNameDialog> {
+  late final _controller = TextEditingController(text: widget.initialName);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: spotifySurface,
+    title: const Text('Edit display name'),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      style: const TextStyle(color: Colors.white),
+      onSubmitted: (_) => Navigator.pop(context, _controller.text.trim()),
+      decoration: const InputDecoration(
+        hintText: 'Your name',
+        hintStyle: TextStyle(color: spotifyMuted),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _controller.text.trim()),
+        style: FilledButton.styleFrom(
+          backgroundColor: spotifyGreen,
+          foregroundColor: spotifyBlack,
+        ),
+        child: const Text('Save'),
+      ),
+    ],
   );
 }
