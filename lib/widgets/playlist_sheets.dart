@@ -1030,10 +1030,11 @@ Future<void> showPlaylistSettingsSheet(
                 title: const Text('Rename playlist'),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final updated = await showDialog<String>(
-                    context: context,
-                    builder: (_) =>
-                        _RenamePlaylistDialog(initialName: current.name),
+                  final updated = await showAppTextInputSheet(
+                    context,
+                    title: 'Rename playlist',
+                    initialValue: current.name,
+                    hintText: 'Playlist name',
                   );
                   if (updated != null && updated.isNotEmpty) {
                     await UserPlaylistsService.instance.updatePlaylist(
@@ -1098,31 +1099,15 @@ Future<void> showPlaylistSettingsSheet(
                 ),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final confirm = await showDialog<bool>(
-                    context: context,
-                    builder: (dlgCtx) => AlertDialog(
-                      backgroundColor: const Color(0xff282828),
-                      title: const Text('Delete playlist?'),
-                      content: Text(
+                  final confirm = await showAppConfirmSheet(
+                    context,
+                    title: 'Delete playlist?',
+                    message:
                         'Are you sure you want to delete "${current.name}"? This cannot be undone.',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(dlgCtx, false),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(dlgCtx, true),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.redAccent,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: const Text('Delete'),
-                        ),
-                      ],
-                    ),
+                    confirmLabel: 'Delete',
+                    destructive: true,
                   );
-                  if (confirm == true) {
+                  if (confirm) {
                     await UserPlaylistsService.instance.deletePlaylist(
                       current.id,
                     );
@@ -1257,49 +1242,6 @@ Future<void> _showRemoveSongsSheet(
         );
       },
     ),
-  );
-}
-
-class _RenamePlaylistDialog extends StatefulWidget {
-  const _RenamePlaylistDialog({required this.initialName});
-  final String initialName;
-
-  @override
-  State<_RenamePlaylistDialog> createState() => _RenamePlaylistDialogState();
-}
-
-class _RenamePlaylistDialogState extends State<_RenamePlaylistDialog> {
-  late final _controller = TextEditingController(text: widget.initialName);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: const Color(0xff282828),
-    title: const Text('Rename playlist'),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      decoration: const InputDecoration(hintText: 'Playlist name'),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, _controller.text.trim()),
-        style: FilledButton.styleFrom(
-          backgroundColor: spotifyGreen,
-          foregroundColor: spotifyBlack,
-        ),
-        child: const Text('Save'),
-      ),
-    ],
   );
 }
 

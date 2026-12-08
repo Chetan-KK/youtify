@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -58,7 +59,9 @@ class AuthService extends ChangeNotifier {
       final savedToken = prefs.getString(_tokenKey);
       if (savedToken != null && savedToken.isNotEmpty) {
         _token = savedToken;
-        await refreshProfile();
+        // Refresh profile in the background so unreachable/slow servers don't
+        // block runApp() and trigger an Android startup ANR.
+        unawaited(refreshProfile());
       }
     } catch (_) {
       // Ignore storage initialization failures in restricted environments.
@@ -251,6 +254,19 @@ class AuthService extends ChangeNotifier {
       'PATCH',
       '/auth/me',
       body: {'name': name.trim()},
+      auth: true,
+    );
+    final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
+    _currentUser = user;
+    notifyListeners();
+    return user;
+  }
+
+  Future<AuthUser> updateAvatarUrl(String? avatarUrl) async {
+    final data = await _request(
+      'PATCH',
+      '/auth/me',
+      body: {'avatarUrl': avatarUrl?.trim() ?? ''},
       auth: true,
     );
     final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../models/auth_user.dart';
 import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
 import '../services/user_playlists_service.dart';
+import '../widgets/media_tiles.dart';
 import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 import 'auth_screens.dart';
@@ -29,9 +31,11 @@ class UserProfileScreen extends StatefulWidget {
 
 class _UserProfileScreenState extends State<UserProfileScreen> {
   Future<void> _editName(String currentName) async {
-    final saved = await showDialog<String>(
-      context: context,
-      builder: (_) => _EditDisplayNameDialog(initialName: currentName),
+    final saved = await showAppTextInputSheet(
+      context,
+      title: 'Edit display name',
+      initialValue: currentName,
+      hintText: 'Your name',
     );
     if (saved == null || saved.length < 2) return;
     try {
@@ -41,6 +45,81 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(e.message)));
     }
+  }
+
+  Future<void> _editAvatar(String? currentUrl) async {
+    final saved = await showAppTextInputSheet(
+      context,
+      title: 'Profile photo link',
+      initialValue: currentUrl ?? '',
+      hintText: 'https://example.com/photo.jpg',
+    );
+    if (saved == null) return;
+    await _saveAvatar(saved);
+  }
+
+  Future<void> _saveAvatar(String avatarUrl) async {
+    try {
+      await AuthService.instance.updateAvatarUrl(avatarUrl);
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  void _showEditProfileSheet(AuthUser user) {
+    final hasPhoto = user.avatarUrl != null && user.avatarUrl!.isNotEmpty;
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: const Color(0xff282828),
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.badge_outlined),
+              title: const Text('Edit display name'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _editName(user.name);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: Text(
+                hasPhoto ? 'Change profile photo' : 'Add profile photo',
+              ),
+              subtitle: const Text(
+                'Use an image link',
+                style: TextStyle(color: spotifyMuted, fontSize: 12),
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                _editAvatar(user.avatarUrl);
+              },
+            ),
+            if (hasPhoto)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                title: const Text(
+                  'Remove profile photo',
+                  style: TextStyle(color: Colors.redAccent),
+                ),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await _saveAvatar('');
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showMoreSheet() {
@@ -148,25 +227,12 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                           padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),
                           child: Row(
                             children: [
-                              CircleAvatar(
+                              UserAvatar(
                                 radius: 48,
-                                backgroundColor: user != null
-                                    ? spotifyGreen
-                                    : const Color(0xff333333),
-                                child: user != null
-                                    ? Text(
-                                        user.initials,
-                                        style: const TextStyle(
-                                          fontSize: 32,
-                                          fontWeight: FontWeight.w900,
-                                          color: spotifyBlack,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.person,
-                                        size: 46,
-                                        color: spotifyMuted,
-                                      ),
+                                fontSize: 32,
+                                onTap: user != null
+                                    ? () => _editAvatar(user.avatarUrl)
+                                    : null,
                               ),
                               const SizedBox(width: 18),
                               Expanded(
@@ -231,7 +297,8 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                               ? Row(
                                   children: [
                                     OutlinedButton(
-                                      onPressed: () => _editName(user.name),
+                                      onPressed: () =>
+                                          _showEditProfileSheet(user),
                                       style: OutlinedButton.styleFrom(
                                         foregroundColor: Colors.white,
                                         side: const BorderSide(
@@ -364,53 +431,5 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
         ),
       );
     },
-  );
-}
-
-class _EditDisplayNameDialog extends StatefulWidget {
-  const _EditDisplayNameDialog({required this.initialName});
-  final String initialName;
-
-  @override
-  State<_EditDisplayNameDialog> createState() => _EditDisplayNameDialogState();
-}
-
-class _EditDisplayNameDialogState extends State<_EditDisplayNameDialog> {
-  late final _controller = TextEditingController(text: widget.initialName);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: spotifySurface,
-    title: const Text('Edit display name'),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      style: const TextStyle(color: Colors.white),
-      onSubmitted: (_) => Navigator.pop(context, _controller.text.trim()),
-      decoration: const InputDecoration(
-        hintText: 'Your name',
-        hintStyle: TextStyle(color: spotifyMuted),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, _controller.text.trim()),
-        style: FilledButton.styleFrom(
-          backgroundColor: spotifyGreen,
-          foregroundColor: spotifyBlack,
-        ),
-        child: const Text('Save'),
-      ),
-    ],
   );
 }

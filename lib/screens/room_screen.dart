@@ -345,34 +345,16 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
   }
 
   Future<void> _confirmLeaveOrEnd(bool isOwner) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xff282828),
-        title: Text(isOwner ? 'End room?' : 'Leave room?'),
-        content: Text(
-          isOwner
-              ? 'This will disconnect all listeners and close the room.'
-              : 'You will stop syncing playback with this room.',
-          style: const TextStyle(color: spotifyMuted, fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white)),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-            ),
-            child: Text(isOwner ? 'End' : 'Leave'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmSheet(
+      context,
+      title: isOwner ? 'End room?' : 'Leave room?',
+      message: isOwner
+          ? 'This will disconnect all listeners and close the room.'
+          : 'You will stop syncing playback with this room.',
+      confirmLabel: isOwner ? 'End' : 'Leave',
+      destructive: true,
     );
-    if (confirmed == true) {
+    if (confirmed) {
       await RoomService.instance.leaveRoom();
       if (mounted) Navigator.of(context).maybePop();
     }

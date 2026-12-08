@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -30,7 +31,7 @@ class LikedPlaylistsService extends ChangeNotifier {
     _lastSyncedUserId = AuthService.instance.currentUser?.id;
     await _loadLocal();
     AuthService.instance.addListener(_onAuthChanged);
-    await _syncFromServer();
+    unawaited(_syncFromServer());
   }
 
   Future<void> _onAuthChanged() async {

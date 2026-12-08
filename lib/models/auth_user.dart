@@ -5,6 +5,7 @@ class AuthUser {
     required this.name,
     this.emailVerified = true,
     this.playedCount = 0,
+    this.avatarUrl,
     this.createdAt,
   });
 
@@ -13,16 +14,19 @@ class AuthUser {
   final String name;
   final bool emailVerified;
   final int playedCount;
+  final String? avatarUrl;
   final DateTime? createdAt;
 
-  AuthUser copyWith({String? name, int? playedCount}) => AuthUser(
-    id: id,
-    email: email,
-    name: name ?? this.name,
-    emailVerified: emailVerified,
-    playedCount: playedCount ?? this.playedCount,
-    createdAt: createdAt,
-  );
+  AuthUser copyWith({String? name, int? playedCount, String? avatarUrl}) =>
+      AuthUser(
+        id: id,
+        email: email,
+        name: name ?? this.name,
+        emailVerified: emailVerified,
+        playedCount: playedCount ?? this.playedCount,
+        avatarUrl: avatarUrl ?? this.avatarUrl,
+        createdAt: createdAt,
+      );
 
   String get initials {
     final parts = name.trim().split(RegExp(r'\s+'));
@@ -37,6 +41,7 @@ class AuthUser {
     name: json['name'] as String? ?? 'Music lover',
     emailVerified: json['emailVerified'] as bool? ?? true,
     playedCount: (json['playedCount'] as num?)?.toInt() ?? 0,
+    avatarUrl: json['avatarUrl'] as String?,
     createdAt: json['createdAt'] is String
         ? DateTime.tryParse(json['createdAt'] as String)
         : null,
