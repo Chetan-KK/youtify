@@ -34,20 +34,27 @@ Future<void> startListeningRoom(
 }
 
 Future<void> showJoinRoomDialog(BuildContext context) async {
-  await showDialog<void>(
+  await showModalBottomSheet<void>(
     context: context,
-    builder: (_) => const _JoinRoomDialog(),
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: const Color(0xff1e1e1e),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
+    builder: (_) => const _JoinRoomSheet(),
   );
 }
 
-class _JoinRoomDialog extends StatefulWidget {
-  const _JoinRoomDialog();
+class _JoinRoomSheet extends StatefulWidget {
+  const _JoinRoomSheet();
 
   @override
-  State<_JoinRoomDialog> createState() => _JoinRoomDialogState();
+  State<_JoinRoomSheet> createState() => _JoinRoomSheetState();
 }
 
-class _JoinRoomDialogState extends State<_JoinRoomDialog> {
+class _JoinRoomSheetState extends State<_JoinRoomSheet> {
   final _controller = TextEditingController();
   String? _error;
   bool _joining = false;
@@ -87,67 +94,116 @@ class _JoinRoomDialogState extends State<_JoinRoomDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: const Color(0xff282828),
-    title: const Text('Join a room'),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Enter the 7-character room ID shared by the host.',
-          style: TextStyle(color: spotifyMuted, fontSize: 12.5),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          maxLength: 7,
-          onSubmitted: (_) => _joining ? null : _join(),
-          style: const TextStyle(
-            fontWeight: FontWeight.w800,
-            letterSpacing: 2,
-            fontSize: 16,
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + bottomInset),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
           ),
-          decoration: const InputDecoration(
-            hintText: 'A7K9M2X',
-            counterText: '',
+          const SizedBox(height: 18),
+          const Text(
+            'Join a room',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
           ),
-        ),
-        if (_error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            _error!,
-            style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
+          const SizedBox(height: 6),
+          const Text(
+            'Enter the 7-character room ID shared by the host.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: spotifyMuted, fontSize: 12.5),
+          ),
+          const SizedBox(height: 18),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            enabled: !_joining,
+            textAlign: TextAlign.center,
+            textCapitalization: TextCapitalization.characters,
+            maxLength: 7,
+            onSubmitted: (_) => _joining ? null : _join(),
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              letterSpacing: 3,
+              fontSize: 20,
+            ),
+            decoration: const InputDecoration(
+              hintText: 'A7K9M2X',
+              hintStyle: TextStyle(color: Colors.white38, letterSpacing: 3),
+              counterText: '',
+              enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: Colors.white38),
+              ),
+              focusedBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: spotifyGreen, width: 2),
+              ),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.orangeAccent, fontSize: 12.5),
+            ),
+          ],
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _joining ? null : () => Navigator.pop(context),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white38),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _joining ? null : _join,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: spotifyGreen,
+                    foregroundColor: spotifyBlack,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: _joining
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: spotifyBlack,
+                          ),
+                        )
+                      : const Text(
+                          'Join',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                ),
+              ),
+            ],
           ),
         ],
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: _joining ? null : () => Navigator.pop(context),
-        child: const Text('Cancel', style: TextStyle(color: Colors.white)),
       ),
-      FilledButton(
-        onPressed: _joining ? null : _join,
-        style: FilledButton.styleFrom(
-          backgroundColor: spotifyGreen,
-          foregroundColor: spotifyBlack,
-        ),
-        child: _joining
-            ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: spotifyBlack,
-                ),
-              )
-            : const Text('Join', style: TextStyle(fontWeight: FontWeight.w800)),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 class RoomScreen extends StatefulWidget {

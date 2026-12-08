@@ -509,7 +509,6 @@ class _YoutifyShellState extends State<YoutifyShell> {
       queue: queue,
       queueTitle: queueTitle,
     );
-    AuthService.instance.incrementPlayedCount();
     Navigator.of(context).push(PlayerScreen.route());
   }
 
@@ -1370,14 +1369,13 @@ class _HomeTopBarState extends State<_HomeTopBar> {
                 message: 'Update available',
                 child: InkWell(
                   onTap: () => showAppUpdateDialog(context, update),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(8),
                   child: Container(
                     width: 34,
                     height: 34,
                     decoration: BoxDecoration(
                       color: const Color(0x221ed760),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: green.withValues(alpha: 0.5)),
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Icon(
                       Icons.download_rounded,
@@ -1705,7 +1703,7 @@ class _SearchTabState extends State<SearchTab> {
                           ),
                         ),
                         const Spacer(),
-                        OutlinedButton.icon(
+                        TextButton.icon(
                           onPressed: () => showJoinRoomDialog(context),
                           icon: const Icon(
                             Icons.meeting_room_outlined,
@@ -1720,15 +1718,15 @@ class _SearchTabState extends State<SearchTab> {
                               color: Colors.white,
                             ),
                           ),
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(
-                              color: green.withValues(alpha: 0.55),
-                            ),
+                          style: TextButton.styleFrom(
+                            backgroundColor: surface,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 8,
                             ),
-                            shape: const StadiumBorder(),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
                       ],
@@ -2161,57 +2159,68 @@ class _LibraryTabState extends State<LibraryTab> {
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-              child: Row(
-                children: [
-                  InkWell(
-                    onTap: widget.onProfile,
-                    borderRadius: BorderRadius.circular(20),
-                    child: AnimatedBuilder(
-                      animation: AuthService.instance,
-                      builder: (context, _) {
-                        final user = AuthService.instance.currentUser;
-                        return CircleAvatar(
-                          radius: 17,
-                          backgroundColor: user != null
-                              ? green
-                              : const Color(0xff444444),
-                          child: user != null
-                              ? Text(
-                                  user.initials,
-                                  style: const TextStyle(
-                                    color: black,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13,
-                                  ),
-                                )
-                              : const Icon(Icons.person, size: 19),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Your Library',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
+              child: SizedBox(
+                height: 34,
+                child: Row(
+                  children: [
+                    InkWell(
+                      onTap: widget.onProfile,
+                      borderRadius: BorderRadius.circular(20),
+                      child: AnimatedBuilder(
+                        animation: AuthService.instance,
+                        builder: (context, _) {
+                          final user = AuthService.instance.currentUser;
+                          return CircleAvatar(
+                            radius: 17,
+                            backgroundColor: user != null
+                                ? green
+                                : const Color(0xff444444),
+                            child: user != null
+                                ? Text(
+                                    user.initials,
+                                    style: const TextStyle(
+                                      color: black,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                    ),
+                                  )
+                                : const Icon(Icons.person, size: 19),
+                          );
+                        },
                       ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: () => showCreatePlaylistSheet(context),
-                    tooltip: 'Create playlist',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.add),
-                  ),
-                  IconButton(
-                    onPressed: () => setState(() => grid = !grid),
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(grid ? Icons.view_list : Icons.grid_view),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Your Library',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => showCreatePlaylistSheet(context),
+                      tooltip: 'Create playlist',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 34,
+                        minHeight: 34,
+                      ),
+                      icon: const Icon(Icons.add),
+                    ),
+                    IconButton(
+                      onPressed: () => setState(() => grid = !grid),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 34,
+                        minHeight: 34,
+                      ),
+                      icon: Icon(grid ? Icons.view_list : Icons.grid_view),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -3414,51 +3423,49 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
-  static const options = [
-    'Account',
-    'Data Saver',
-    'Language',
-    'Playback',
-    'Explicit Content',
-    'Devices',
-    'Social',
-    'Audio Quality',
-    'Storage',
-    'About Youtify',
-  ];
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: black,
     appBar: AppBar(
-      backgroundColor: surface,
+      backgroundColor: black,
+      surfaceTintColor: Colors.transparent,
+      centerTitle: true,
       title: const Text(
         'Settings',
-        style: TextStyle(fontWeight: FontWeight.w800),
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
       ),
     ),
     bottomNavigationBar: const _MiniPlayer(),
     body: AnimatedBuilder(
-      animation: UpdateService.instance,
+      animation: Listenable.merge([
+        UpdateService.instance,
+        AppSettingsService.instance,
+      ]),
       builder: (context, _) {
         final update = UpdateService.instance.availableUpdate;
+        final swipeDir = AppSettingsService.instance.swipeDirection;
         return ListView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 120),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
           children: [
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(vertical: 8),
-              leading: const CircleAvatar(
-                backgroundColor: Color(0xff444444),
-                child: Icon(Icons.person),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 4,
+                vertical: 4,
+              ),
+              leading: const Icon(
+                Icons.person_outline,
+                color: Colors.white,
+                size: 26,
               ),
               title: const Text(
-                'Your profile',
-                style: TextStyle(fontWeight: FontWeight.w700),
+                'Account',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
               subtitle: const Text(
-                'View your Youtify profile',
-                style: TextStyle(color: muted),
+                'Your profile · View your Youtify profile',
+                style: TextStyle(color: muted, fontSize: 12.5),
               ),
-              trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute<void>(
@@ -3478,157 +3485,136 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const Divider(color: Color(0xff333333)),
-            if (update != null) ...[
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 4,
+                vertical: 4,
+              ),
+              leading: const Icon(
+                Icons.swipe_outlined,
+                color: Colors.white,
+                size: 26,
+              ),
+              title: const Text(
+                'General',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'Swipe to add to queue',
+                style: TextStyle(color: muted, fontSize: 12.5),
+              ),
+              trailing: DropdownButtonHideUnderline(
+                child: DropdownButton<SwipeQueueDirection>(
+                  value: swipeDir,
+                  dropdownColor: const Color(0xff282828),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  items: SwipeQueueDirection.values
+                      .map(
+                        (d) => DropdownMenuItem(value: d, child: Text(d.label)),
+                      )
+                      .toList(),
+                  onChanged: (next) {
+                    if (next != null) {
+                      AppSettingsService.instance.setSwipeDirection(next);
+                    }
+                  },
+                ),
+              ),
+            ),
+            if (update != null)
               ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.system_update_outlined, color: green),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 4,
+                ),
+                leading: const Icon(
+                  Icons.system_update_outlined,
+                  color: green,
+                  size: 26,
+                ),
                 title: const Text(
-                  'Update Available',
+                  'App update',
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                     color: green,
                   ),
                 ),
                 subtitle: Text(
-                  'New version: ${update.displayTag}',
+                  'Update available · ${update.displayTag}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: muted, fontSize: 12),
+                  style: const TextStyle(color: muted, fontSize: 12.5),
                 ),
-                trailing: const Icon(Icons.download, color: green, size: 20),
                 onTap: () => showAppUpdateDialog(context, update),
               ),
-              const Divider(color: Color(0xff333333)),
-            ],
-            const Divider(color: Color(0xff333333)),
-            const Padding(
-              padding: EdgeInsets.only(top: 8, bottom: 4),
-              child: Text(
-                'General',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: muted,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-            AnimatedBuilder(
-              animation: AppSettingsService.instance,
-              builder: (context, _) {
-                final dir = AppSettingsService.instance.swipeDirection;
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.swipe_outlined, color: green),
-                  title: const Text(
-                    'Swipe to add to queue',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text(
-                    'Choose swipe direction on songs',
-                    style: TextStyle(color: muted, fontSize: 12),
-                  ),
-                  trailing: DropdownButtonHideUnderline(
-                    child: DropdownButton<SwipeQueueDirection>(
-                      value: dir,
-                      dropdownColor: const Color(0xff282828),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      items: SwipeQueueDirection.values
-                          .map(
-                            (d) => DropdownMenuItem(
-                              value: d,
-                              child: Text(d.label),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (next) {
-                        if (next != null) {
-                          AppSettingsService.instance.setSwipeDirection(next);
-                        }
-                      },
-                    ),
-                  ),
-                );
-              },
-            ),
-            const Divider(color: Color(0xff333333)),
             ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.feedback_outlined, color: green),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 4,
+                vertical: 4,
+              ),
+              leading: const Icon(
+                Icons.feedback_outlined,
+                color: Colors.white,
+                size: 26,
+              ),
               title: const Text(
                 'Send Feedback',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
               subtitle: const Text(
                 'Report a bug or suggest a feature',
-                style: TextStyle(color: muted, fontSize: 12),
+                style: TextStyle(color: muted, fontSize: 12.5),
               ),
-              trailing: const Icon(Icons.chevron_right, color: muted, size: 20),
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute<void>(builder: (_) => const FeedbackScreen()),
               ),
             ),
-            const Divider(color: Color(0xff333333)),
-            ...options.map(
-              (title) => ListTile(
-                enabled: false,
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  title,
-                  style: const TextStyle(fontSize: 14, color: Colors.white38),
-                ),
-                trailing: const Text(
-                  'Soon',
-                  style: TextStyle(fontSize: 11, color: Colors.white24),
-                ),
-                onTap: null,
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 4,
+                vertical: 4,
               ),
-            ),
-            const SizedBox(height: 24),
-            Center(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final found = await UpdateService.instance.checkForUpdate(
-                    force: true,
-                  );
-                  if (!context.mounted) return;
-                  if (found == null) {
-                    messenger
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'You are on the latest version (${UpdateService.displayVersion})',
-                          ),
+              leading: const Icon(
+                Icons.info_outline,
+                color: Colors.white,
+                size: 26,
+              ),
+              title: const Text(
+                'About',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                UpdateService.instance.isChecking
+                    ? 'Version ${UpdateService.displayVersion} · Checking for updates...'
+                    : 'Version ${UpdateService.displayVersion} · Check for updates',
+                style: const TextStyle(color: muted, fontSize: 12.5),
+              ),
+              onTap: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                final found = await UpdateService.instance.checkForUpdate(
+                  force: true,
+                );
+                if (!context.mounted) return;
+                if (found == null) {
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'You are on the latest version (${UpdateService.displayVersion})',
                         ),
-                      );
-                  } else {
-                    await showAppUpdateDialog(context, found);
-                  }
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    UpdateService.instance.isChecking
-                        ? 'Youtify ${UpdateService.displayVersion} • Checking for updates...'
-                        : 'Youtify ${UpdateService.displayVersion}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 11, color: Colors.white38),
-                  ),
-                ),
-              ),
+                      ),
+                    );
+                } else {
+                  await showAppUpdateDialog(context, found);
+                }
+              },
             ),
           ],
         );

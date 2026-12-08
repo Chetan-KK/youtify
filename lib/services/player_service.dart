@@ -8,6 +8,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/media_models.dart';
+import 'auth_service.dart';
 import 'favorites_service.dart';
 
 class PlayerService extends ChangeNotifier {
@@ -54,6 +55,42 @@ class PlayerService extends ChangeNotifier {
   int _lastEndedGeneration = -1;
   bool _isPollingWeb = false;
   Duration? _seekingTo;
+  String? _listenTrackId;
+  int _accumulatedListenMs = 0;
+  bool _listenCounted = false;
+  DateTime? _lastListenTick;
+
+  void _resetListenTracking([String? trackId]) {
+    _listenTrackId = trackId;
+    _accumulatedListenMs = 0;
+    _listenCounted = false;
+    _lastListenTick = null;
+  }
+
+  void _trackListenProgress(bool isCurrentlyPlaying) {
+    final video = _currentVideo;
+    if (video == null || _listenCounted) return;
+    if (_listenTrackId != video.id) {
+      _resetListenTracking(video.id);
+    }
+    if (!isCurrentlyPlaying) {
+      _lastListenTick = null;
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastListenTick != null) {
+      final delta = now.difference(_lastListenTick!).inMilliseconds;
+      if (delta > 0 && delta <= 2500) {
+        _accumulatedListenMs += delta;
+      }
+    }
+    _lastListenTick = now;
+    if (_duration.inMilliseconds > 0 &&
+        _accumulatedListenMs >= (_duration.inMilliseconds / 3).round()) {
+      _listenCounted = true;
+      AuthService.instance.incrementPlayedCount();
+    }
+  }
 
   Video? get currentVideo => _currentVideo;
   List<Video> get queue => List.unmodifiable(_queue);
@@ -343,6 +380,7 @@ class PlayerService extends ChangeNotifier {
         _lastProgressAt = DateTime.now();
         _stallRecoveryStage = 0;
       }
+      _trackListenProgress(isPlayingState);
       if (isTimeAdvancing &&
           nextPos > Duration.zero &&
           _pendingResumePosition == null) {
@@ -519,6 +557,7 @@ class PlayerService extends ChangeNotifier {
         notifyListeners();
         _persistState();
       }
+      _trackListenProgress(_isPlaying);
     });
 
     _audioDurSub = player.durationStream.listen((dur) {
@@ -531,6 +570,7 @@ class PlayerService extends ChangeNotifier {
   }
 
   void playTrack(Video video, {List<Video>? queue, String? queueTitle}) {
+    _resetListenTracking(video.id);
     _needsRestoreLoad = false;
     _pendingResumePosition = null;
     _manualQueueCount = 0;
@@ -796,6 +836,7 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    _resetListenTracking();
     _playbackGeneration++;
     _desiredPlaying = false;
     _isPlaying = false;

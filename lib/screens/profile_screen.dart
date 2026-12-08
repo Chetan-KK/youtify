@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/favorites_service.dart';
+import '../services/user_playlists_service.dart';
+import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 import 'auth_screens.dart';
 
@@ -68,154 +71,326 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     }
   }
 
+  void _showMoreSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: const Color(0xff282828),
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.tune),
+              title: const Text('Personalize your music'),
+              onTap: () {
+                Navigator.pop(ctx);
+                widget.onOpenTaste();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout, color: Colors.redAccent),
+              title: const Text(
+                'Log out',
+                style: TextStyle(color: Colors.redAccent),
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                AuthService.instance.logout();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: AuthService.instance,
+    animation: Listenable.merge([
+      AuthService.instance,
+      FavoritesService.instance,
+      UserPlaylistsService.instance,
+    ]),
     builder: (context, _) {
       final auth = AuthService.instance;
       final user = auth.currentUser;
       final loading = auth.isLoadingProfile;
+      final listens = user?.playedCount ?? widget.recentCount;
+      final likedCount = FavoritesService.instance.ids.isNotEmpty
+          ? FavoritesService.instance.ids.length
+          : widget.likedCount;
+      final userPlaylists = UserPlaylistsService.instance.items;
 
       return Scaffold(
         backgroundColor: spotifyBlack,
-        appBar: AppBar(
-          backgroundColor: spotifyBlack,
-          title: const Text('Profile'),
-          actions: [
-            IconButton(
-              onPressed: widget.onOpenSettings,
-              icon: const Icon(Icons.settings_outlined),
-            ),
-          ],
-        ),
         bottomNavigationBar: widget.bottomMiniPlayer,
-        body: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const SizedBox(height: 16),
-            if (loading) ...[
-              const Center(
-                child: SkeletonBox(width: 110, height: 110, radius: 55),
-              ),
-              const SizedBox(height: 18),
-              const Center(child: SkeletonBox(width: 160, height: 24)),
-              const SizedBox(height: 10),
-              const Center(child: SkeletonBox(width: 210, height: 14)),
-            ] else ...[
-              Center(
-                child: CircleAvatar(
-                  radius: 55,
-                  backgroundColor: user != null
-                      ? spotifyGreen
-                      : const Color(0xff333333),
-                  child: user != null
-                      ? Text(
-                          user.initials,
-                          style: const TextStyle(
-                            fontSize: 36,
-                            fontWeight: FontWeight.w900,
-                            color: spotifyBlack,
-                          ),
-                        )
-                      : const Icon(Icons.person, size: 55, color: spotifyMuted),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Center(
-                child: Text(
-                  user?.name ?? 'Guest listener',
-                  style: const TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Center(
-                child: Text(
-                  user != null
-                      ? user.email
-                      : 'Sign in to sync your Youtify profile.',
-                  style: const TextStyle(color: spotifyMuted, fontSize: 13),
-                ),
-              ),
-              if (user != null) ...[
-                const SizedBox(height: 12),
-                Center(
-                  child: Wrap(
-                    spacing: 12,
-                    children: [
-                      _ProfileBadge(label: '${widget.likedCount} liked'),
-                      _ProfileBadge(label: '${widget.recentCount} played'),
+        body: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xff9e3c1b),
+                      Color(0xff522010),
+                      spotifyBlack,
                     ],
                   ),
                 ),
-              ],
-            ],
-            const SizedBox(height: 24),
+                child: SafeArea(
+                  bottom: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                        child: IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.arrow_back, size: 24),
+                        ),
+                      ),
+                      if (loading)
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(18, 6, 18, 22),
+                          child: Row(
+                            children: [
+                              SkeletonBox(width: 96, height: 96, radius: 48),
+                              SizedBox(width: 18),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SkeletonBox(width: 160, height: 24),
+                                  SizedBox(height: 10),
+                                  SkeletonBox(width: 140, height: 14),
+                                ],
+                              ),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 48,
+                                backgroundColor: user != null
+                                    ? spotifyGreen
+                                    : const Color(0xff333333),
+                                child: user != null
+                                    ? Text(
+                                        user.initials,
+                                        style: const TextStyle(
+                                          fontSize: 32,
+                                          fontWeight: FontWeight.w900,
+                                          color: spotifyBlack,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.person,
+                                        size: 46,
+                                        color: spotifyMuted,
+                                      ),
+                              ),
+                              const SizedBox(width: 18),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      user?.name ?? 'Guest listener',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w900,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text.rich(
+                                      TextSpan(
+                                        style: const TextStyle(
+                                          fontSize: 13.5,
+                                          color: Colors.white70,
+                                        ),
+                                        children: [
+                                          TextSpan(
+                                            text: '$listens ',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text: listens == 1
+                                                ? 'listen'
+                                                : 'listens',
+                                          ),
+                                          const TextSpan(text: ' · '),
+                                          TextSpan(
+                                            text: '$likedCount ',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text: likedCount == 1
+                                                ? 'liked song'
+                                                : 'liked songs',
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+                          child: user != null
+                              ? Row(
+                                  children: [
+                                    OutlinedButton(
+                                      onPressed: () => _editName(user.name),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                        side: const BorderSide(
+                                          color: Colors.white38,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 18,
+                                          vertical: 8,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        shape: const StadiumBorder(),
+                                      ),
+                                      child: const Text(
+                                        'Edit',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    IconButton(
+                                      onPressed: widget.onOpenSettings,
+                                      icon: const Icon(
+                                        Icons.settings_outlined,
+                                        color: spotifyMuted,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      onPressed: _showMoreSheet,
+                                      icon: const Icon(
+                                        Icons.more_vert,
+                                        color: spotifyMuted,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : SpotifyPrimaryButton(
+                                  label: 'Create account or log in',
+                                  onPressed: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          const AccountAccessScreen(),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
             if (user != null) ...[
-              Center(
-                child: OutlinedButton(
-                  onPressed: () => _editName(user.name),
-                  child: const Text('Edit profile'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Center(
-                child: OutlinedButton(
-                  onPressed: widget.onOpenTaste,
-                  child: const Text('Personalize your music'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Center(
-                child: TextButton(
-                  onPressed: () => AuthService.instance.logout(),
-                  child: const Text(
-                    'Log out',
-                    style: TextStyle(color: Colors.redAccent),
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(18, 12, 18, 8),
+                  child: Text(
+                    'Playlists',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
-            ] else ...[
-              SpotifyPrimaryButton(
-                label: 'Create account or log in',
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => const AccountAccessScreen(),
+              if (userPlaylists.isEmpty)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(18, 8, 18, 24),
+                    child: Text(
+                      'No playlists yet.',
+                      style: TextStyle(color: spotifyMuted, fontSize: 13),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 120),
+                  sliver: SliverList.builder(
+                    itemCount: userPlaylists.length,
+                    itemBuilder: (context, i) {
+                      final pl = userPlaylists[i];
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 4,
+                        ),
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: pl.coverUrl != null
+                                ? ProgressiveArtwork(
+                                    url: pl.coverUrl!,
+                                    width: 48,
+                                    height: 48,
+                                    loadHd: false,
+                                  )
+                                : Container(
+                                    color: const Color(0xff282828),
+                                    child: const Icon(
+                                      Icons.queue_music,
+                                      color: spotifyMuted,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        title: Text(
+                          pl.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${pl.isPublic ? 'Public' : 'Private'} · ${pl.tracks.length} ${pl.tracks.length == 1 ? 'song' : 'songs'}',
+                          style: const TextStyle(
+                            color: spotifyMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Center(
-                child: OutlinedButton(
-                  onPressed: widget.onOpenTaste,
-                  child: const Text('Personalize your music'),
-                ),
-              ),
             ],
           ],
         ),
       );
     },
-  );
-}
-
-class _ProfileBadge extends StatelessWidget {
-  const _ProfileBadge({required this.label});
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-    decoration: BoxDecoration(
-      color: spotifySurface,
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-      label,
-      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-    ),
   );
 }
