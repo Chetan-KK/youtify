@@ -11,6 +11,7 @@ import 'models/media_models.dart';
 import 'screens/player_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/room_screen.dart';
+import 'services/app_settings_service.dart';
 import 'services/artwork_color_service.dart';
 import 'services/auth_service.dart';
 import 'services/availability_service.dart';
@@ -34,6 +35,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await dotenv.load(fileName: '.env');
   await AuthService.instance.init();
+  await AppSettingsService.instance.init();
   await FavoritesService.instance.init();
   await LikedPlaylistsService.instance.init();
   await UserPlaylistsService.instance.init();
@@ -2510,7 +2512,13 @@ class CollectionScreen extends StatefulWidget {
 }
 
 class _CollectionScreenState extends State<CollectionScreen> {
+  static const double _findBarHeight = 52.0;
   final _scrollController = ScrollController();
+  final _findController = TextEditingController();
+  final _findFocus = FocusNode();
+  String _findQuery = '';
+  String _sortMode = 'default';
+  bool _findBarOpen = false;
   late String _title;
   late String? _subtitle;
   late String? _coverVideoId;
@@ -2585,13 +2593,97 @@ class _CollectionScreenState extends State<CollectionScreen> {
     if (widget.userPlaylist != null) {
       UserPlaylistsService.instance.removeListener(_handleUserPlaylistChange);
     }
+    _findController.dispose();
+    _findFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
+  List<Video> get _visibleVideos {
+    var list = _videos;
+    if (_findQuery.isNotEmpty) {
+      final q = _findQuery.toLowerCase();
+      list = list
+          .where(
+            (v) =>
+                v.title.toLowerCase().contains(q) ||
+                v.artist.toLowerCase().contains(q),
+          )
+          .toList();
+    } else {
+      list = List<Video>.from(list);
+    }
+    if (_sortMode == 'title') {
+      list.sort(
+        (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+      );
+    } else if (_sortMode == 'artist') {
+      list.sort(
+        (a, b) => a.artist.toLowerCase().compareTo(b.artist.toLowerCase()),
+      );
+    }
+    return list;
+  }
+
+  Future<void> _showSortSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: const Color(0xff282828),
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                'Sort by',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+            for (final option in const [
+              ('default', 'Custom order'),
+              ('title', 'Title (A–Z)'),
+              ('artist', 'Artist (A–Z)'),
+            ])
+              ListTile(
+                title: Text(
+                  option.$2,
+                  style: TextStyle(
+                    fontWeight: _sortMode == option.$1
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: _sortMode == option.$1 ? green : Colors.white,
+                  ),
+                ),
+                trailing: _sortMode == option.$1
+                    ? const Icon(Icons.check, color: green)
+                    : null,
+                onTap: () {
+                  setState(() => _sortMode = option.$1);
+                  Navigator.pop(ctx);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _onScroll() {
-    if (!_scrollController.hasClients ||
-        _loadingMore ||
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset;
+    if (offset <= -_findBarHeight && !_findBarOpen) {
+      setState(() => _findBarOpen = true);
+    } else if (offset >= _findBarHeight &&
+        _findBarOpen &&
+        _findQuery.isEmpty &&
+        !_findFocus.hasFocus) {
+      setState(() => _findBarOpen = false);
+    }
+    if (_loadingMore ||
         _initialLoading ||
         _nextPageToken == null ||
         widget.onLoadPage == null) {
@@ -2601,6 +2693,14 @@ class _CollectionScreenState extends State<CollectionScreen> {
     if (position.pixels >= position.maxScrollExtent - 320) {
       _fetchPage(_nextPageToken, isInitial: false);
     }
+  }
+
+  bool _handleScrollEnd(ScrollEndNotification notification) {
+    if (!_scrollController.hasClients || _findBarOpen) return false;
+    if (_scrollController.offset <= -(_findBarHeight * 0.5)) {
+      setState(() => _findBarOpen = true);
+    }
+    return false;
   }
 
   Future<void> _fetchPage(String? pageToken, {required bool isInitial}) async {
@@ -2774,6 +2874,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
           _videos = FavoritesService.instance.items;
           _coverVideoId = _videos.isNotEmpty ? _videos.first.id : null;
         }
+        final visibleVideos = _visibleVideos;
         final skeletonCount = _initialLoading ? 8 : (_loadingMore ? 4 : 0);
         final currentAlbum = widget.album != null
             ? MusicAlbum(
@@ -2829,313 +2930,478 @@ class _CollectionScreenState extends State<CollectionScreen> {
               ),
               SafeArea(
                 bottom: false,
-                child: CustomScrollView(
-                  controller: _scrollController,
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
-                        child: Row(
-                          children: [
-                            IconButton(
-                              onPressed: () => Navigator.pop(context),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
-                              ),
-                              alignment: Alignment.centerLeft,
-                              icon: const Icon(Icons.arrow_back),
-                            ),
-                            const Spacer(),
-                            IconButton(
-                              onPressed: () {
-                                if (liveUserPlaylist != null) {
-                                  showPlaylistSettingsSheet(
-                                    context,
-                                    liveUserPlaylist,
-                                  );
-                                } else {
-                                  _showCollectionOptionsSheet(
-                                    context,
-                                    currentAlbum,
-                                  );
-                                }
-                              },
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
-                              ),
-                              alignment: Alignment.centerRight,
-                              icon: const Icon(Icons.more_horiz),
-                            ),
-                          ],
-                        ),
-                      ),
+                child: NotificationListener<ScrollEndNotification>(
+                  onNotification: _handleScrollEnd,
+                  child: CustomScrollView(
+                    controller: _scrollController,
+                    physics: const BouncingScrollPhysics(
+                      parent: AlwaysScrollableScrollPhysics(),
                     ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Center(
-                              child: _AlbumArt(
-                                video: _coverVideoId != null
-                                    ? Video(
-                                        id: _coverVideoId!,
-                                        title: _title,
-                                        artist: '',
-                                      )
-                                    : (_videos.isEmpty ? null : _videos.first),
-                                imageUrl: widget.coverUrl,
-                                size: 220,
-                                radius: 4,
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-                            Text(
-                              _title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -.4,
-                              ),
-                            ),
-                            if (liveUserPlaylist != null &&
-                                liveUserPlaylist.isPublic) ...[
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  CircleAvatar(
-                                    radius: 12,
-                                    backgroundColor: green,
-                                    child: Text(
-                                      AuthService
-                                              .instance
-                                              .currentUser
-                                              ?.initials ??
-                                          'U',
-                                      style: const TextStyle(
-                                        color: Colors.black,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 10,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    AuthService.instance.currentUser?.name ??
-                                        'User',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 8),
-                            if (liveUserPlaylist != null)
-                              Row(
-                                children: [
-                                  Icon(
-                                    liveUserPlaylist.isPublic
-                                        ? Icons.public
-                                        : Icons.lock_outline,
-                                    size: 14,
-                                    color: muted,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    _subtitle ?? '',
-                                    style: const TextStyle(
-                                      color: muted,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            else
-                              Text(
-                                _subtitle ?? 'A collection of music videos picked for you.',
-                                style: const TextStyle(
-                                  color: muted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            const SizedBox(height: 14),
-                            Row(
-                              children: [
-                                if (showPlaylistLike)
-                                  AnimatedBuilder(
-                                    animation: LikedPlaylistsService.instance,
-                                    builder: (context, _) {
-                                      final isLiked = LikedPlaylistsService
-                                          .instance
-                                          .isLiked(currentAlbum.playlistId);
-                                      return IconButton(
-                                        onPressed: () => LikedPlaylistsService
-                                            .instance
-                                            .toggle(currentAlbum),
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 36,
-                                          minHeight: 36,
-                                        ),
-                                        alignment: Alignment.centerLeft,
-                                        icon: Icon(
-                                          isLiked
-                                              ? Icons.favorite
-                                              : Icons.favorite_border,
-                                          color: isLiked ? green : muted,
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                IconButton(
-                                  onPressed: () {},
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 36,
-                                    minHeight: 36,
-                                  ),
-                                  alignment: showPlaylistLike
-                                      ? Alignment.center
-                                      : Alignment.centerLeft,
-                                  icon: const Icon(
-                                    Icons.share_outlined,
-                                    color: muted,
-                                  ),
-                                ),
-                                const Spacer(),
-                                IconButton(
-                                  onPressed: _videos.isEmpty
-                                      ? null
-                                      : () {
-                                          final shuffled = List<Video>.from(
-                                            _videos,
-                                          )..shuffle();
-                                          widget.onPlay(
-                                            shuffled.first,
-                                            queue: shuffled,
-                                            queueTitle: _title,
-                                          );
-                                        },
-                                  icon: Icon(
-                                    Icons.shuffle,
-                                    color: _videos.isEmpty
-                                        ? muted.withValues(alpha: 0.4)
-                                        : muted,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                IconButton.filled(
-                                  onPressed: _videos.isEmpty
-                                      ? null
-                                      : () => widget.onPlay(
-                                          _videos.first,
-                                          queue: _videos,
-                                          queueTitle: _title,
-                                        ),
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: green,
-                                    foregroundColor: black,
-                                    fixedSize: const Size(52, 52),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  icon: const Icon(Icons.play_arrow, size: 30),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (_loadError != null)
+                    slivers: [
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                          padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
                           child: Row(
                             children: [
-                              Expanded(
-                                child: Text(
-                                  _loadError!,
-                                  style: const TextStyle(
-                                    color: Colors.orangeAccent,
-                                    fontSize: 12,
-                                  ),
+                              IconButton(
+                                onPressed: () => Navigator.pop(context),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 32,
+                                  minHeight: 32,
                                 ),
+                                alignment: Alignment.centerLeft,
+                                icon: const Icon(Icons.arrow_back),
                               ),
-                              if (widget.onLoadPage != null)
-                                TextButton(
-                                  onPressed: () => _fetchPage(
-                                    _videos.isEmpty ? null : _nextPageToken,
-                                    isInitial: _videos.isEmpty,
-                                  ),
-                                  child: const Text('Retry'),
+                              const Spacer(),
+                              IconButton(
+                                onPressed: () {
+                                  if (liveUserPlaylist != null) {
+                                    showPlaylistSettingsSheet(
+                                      context,
+                                      liveUserPlaylist,
+                                    );
+                                  } else {
+                                    _showCollectionOptionsSheet(
+                                      context,
+                                      currentAlbum,
+                                    );
+                                  }
+                                },
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 32,
+                                  minHeight: 32,
                                 ),
+                                alignment: Alignment.centerRight,
+                                icon: const Icon(Icons.more_horiz),
+                              ),
                             ],
                           ),
                         ),
                       ),
-                    SliverList(
-                      delegate: SliverChildBuilderDelegate((context, index) {
-                        if (index < _videos.length) {
-                          final video = _videos[index];
-                          return AnimatedBuilder(
-                            animation: AvailabilityService.instance,
-                            builder: (context, _) {
-                              final unavailable = AvailabilityService.instance
-                                  .isVideoUnavailable(video.id);
-                              return _TrackRow(
-                                index: index,
-                                video: video,
-                                showLike: _title != 'Liked Songs',
-                                isUnavailable: unavailable,
-                                onTap: () {
-                                  if (unavailable) {
-                                    ScaffoldMessenger.of(context)
-                                      ..hideCurrentSnackBar()
-                                      ..showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'YouTube probably removed "${video.title}" or made it unavailable.',
+                      SliverToBoxAdapter(
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([
+                            _scrollController,
+                            _findFocus,
+                          ]),
+                          builder: (context, child) {
+                            final offset = _scrollController.hasClients
+                                ? _scrollController.offset
+                                : 0.0;
+                            final alwaysOpen =
+                                _findQuery.isNotEmpty || _findFocus.hasFocus;
+                            final double factor;
+                            if (alwaysOpen) {
+                              factor = 1.0;
+                            } else if (_findBarOpen) {
+                              factor = offset <= 0
+                                  ? 1.0
+                                  : (1.0 - (offset / _findBarHeight)).clamp(
+                                      0.0,
+                                      1.0,
+                                    );
+                            } else {
+                              factor = offset < 0
+                                  ? (-offset / _findBarHeight).clamp(0.0, 1.0)
+                                  : 0.0;
+                            }
+                            if (factor == 0.0) {
+                              return const SizedBox.shrink();
+                            }
+                            return ClipRect(
+                              child: Align(
+                                alignment: Alignment.topCenter,
+                                heightFactor: factor,
+                                child: Opacity(opacity: factor, child: child),
+                              ),
+                            );
+                          },
+                          child: SizedBox(
+                            height: _findBarHeight,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Container(
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.14,
+                                        ),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: TextField(
+                                        controller: _findController,
+                                        focusNode: _findFocus,
+                                        onChanged: (v) => setState(
+                                          () => _findQuery = v.trim(),
+                                        ),
+                                        textAlignVertical:
+                                            TextAlignVertical.center,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        decoration: InputDecoration(
+                                          hintText: 'Find in playlist',
+                                          hintStyle: TextStyle(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.78,
+                                            ),
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          prefixIcon: const Icon(
+                                            Icons.search,
+                                            size: 19,
+                                            color: Colors.white,
+                                          ),
+                                          suffixIcon: _findQuery.isNotEmpty
+                                              ? IconButton(
+                                                  onPressed: () {
+                                                    _findController.clear();
+                                                    setState(
+                                                      () => _findQuery = '',
+                                                    );
+                                                  },
+                                                  icon: const Icon(
+                                                    Icons.close,
+                                                    size: 18,
+                                                    color: Colors.white,
+                                                  ),
+                                                )
+                                              : null,
+                                          border: InputBorder.none,
+                                          isDense: true,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Material(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: InkWell(
+                                      onTap: _showSortSheet,
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Container(
+                                        height: 38,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          'Sort',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: _sortMode != 'default'
+                                                ? green
+                                                : Colors.white,
                                           ),
                                         ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Center(
+                                child: _AlbumArt(
+                                  video: _coverVideoId != null
+                                      ? Video(
+                                          id: _coverVideoId!,
+                                          title: _title,
+                                          artist: '',
+                                        )
+                                      : (_videos.isEmpty
+                                            ? null
+                                            : _videos.first),
+                                  imageUrl: widget.coverUrl,
+                                  size: 220,
+                                  radius: 4,
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+                              Text(
+                                _title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -.4,
+                                ),
+                              ),
+                              if (liveUserPlaylist != null &&
+                                  liveUserPlaylist.isPublic) ...[
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 12,
+                                      backgroundColor: green,
+                                      child: Text(
+                                        AuthService
+                                                .instance
+                                                .currentUser
+                                                ?.initials ??
+                                            'U',
+                                        style: const TextStyle(
+                                          color: Colors.black,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      AuthService.instance.currentUser?.name ??
+                                          'User',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              if (liveUserPlaylist != null)
+                                Row(
+                                  children: [
+                                    Icon(
+                                      liveUserPlaylist.isPublic
+                                          ? Icons.public
+                                          : Icons.lock_outline,
+                                      size: 14,
+                                      color: muted,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      _subtitle ?? '',
+                                      style: const TextStyle(
+                                        color: muted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              else
+                                Text(
+                                  _subtitle ?? 'A collection of music videos picked for you.',
+                                  style: const TextStyle(
+                                    color: muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              const SizedBox(height: 14),
+                              Row(
+                                children: [
+                                  if (showPlaylistLike)
+                                    AnimatedBuilder(
+                                      animation: LikedPlaylistsService.instance,
+                                      builder: (context, _) {
+                                        final isLiked = LikedPlaylistsService
+                                            .instance
+                                            .isLiked(currentAlbum.playlistId);
+                                        return IconButton(
+                                          onPressed: () => LikedPlaylistsService
+                                              .instance
+                                              .toggle(currentAlbum),
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 36,
+                                            minHeight: 36,
+                                          ),
+                                          alignment: Alignment.centerLeft,
+                                          icon: Icon(
+                                            isLiked
+                                                ? Icons.favorite
+                                                : Icons.favorite_border,
+                                            color: isLiked ? green : muted,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  IconButton(
+                                    onPressed: () {},
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 36,
+                                      minHeight: 36,
+                                    ),
+                                    alignment: showPlaylistLike
+                                        ? Alignment.center
+                                        : Alignment.centerLeft,
+                                    icon: const Icon(
+                                      Icons.share_outlined,
+                                      color: muted,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  IconButton(
+                                    onPressed: _videos.isEmpty
+                                        ? null
+                                        : () {
+                                            final shuffled = List<Video>.from(
+                                              _videos,
+                                            )..shuffle();
+                                            widget.onPlay(
+                                              shuffled.first,
+                                              queue: shuffled,
+                                              queueTitle: _title,
+                                            );
+                                          },
+                                    icon: Icon(
+                                      Icons.shuffle,
+                                      color: _videos.isEmpty
+                                          ? muted.withValues(alpha: 0.4)
+                                          : muted,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  IconButton.filled(
+                                    onPressed: _videos.isEmpty
+                                        ? null
+                                        : () => widget.onPlay(
+                                            _videos.first,
+                                            queue: _videos,
+                                            queueTitle: _title,
+                                          ),
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: green,
+                                      foregroundColor: black,
+                                      fixedSize: const Size(52, 52),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.play_arrow,
+                                      size: 30,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (_loadError != null)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _loadError!,
+                                    style: const TextStyle(
+                                      color: Colors.orangeAccent,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                                if (widget.onLoadPage != null)
+                                  TextButton(
+                                    onPressed: () => _fetchPage(
+                                      _videos.isEmpty ? null : _nextPageToken,
+                                      isInitial: _videos.isEmpty,
+                                    ),
+                                    child: const Text('Retry'),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (_findQuery.isNotEmpty && visibleVideos.isEmpty)
+                        const SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.all(28),
+                            child: Center(
+                              child: Text(
+                                'No matching songs in this playlist',
+                                style: TextStyle(color: muted, fontSize: 13.5),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        SliverList(
+                          delegate: SliverChildBuilderDelegate((
+                            context,
+                            index,
+                          ) {
+                            if (index < visibleVideos.length) {
+                              final video = visibleVideos[index];
+                              return AnimatedBuilder(
+                                animation: AvailabilityService.instance,
+                                builder: (context, _) {
+                                  final unavailable = AvailabilityService
+                                      .instance
+                                      .isVideoUnavailable(video.id);
+                                  return _TrackRow(
+                                    index: index,
+                                    video: video,
+                                    showLike: _title != 'Liked Songs',
+                                    isUnavailable: unavailable,
+                                    onTap: () {
+                                      if (unavailable) {
+                                        ScaffoldMessenger.of(context)
+                                          ..hideCurrentSnackBar()
+                                          ..showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'YouTube probably removed "${video.title}" or made it unavailable.',
+                                              ),
+                                            ),
+                                          );
+                                        return;
+                                      }
+                                      widget.onPlay(
+                                        video,
+                                        queue: visibleVideos,
+                                        queueTitle: _title,
                                       );
-                                    return;
-                                  }
-                                  widget.onPlay(
-                                    video,
-                                    queue: _videos,
-                                    queueTitle: _title,
+                                    },
+                                    onMore: () {
+                                      if (liveUserPlaylist != null &&
+                                          widget.onMoreInPlaylist != null) {
+                                        widget.onMoreInPlaylist!(
+                                          video,
+                                          liveUserPlaylist,
+                                        );
+                                      } else {
+                                        widget.onMore(video);
+                                      }
+                                    },
                                   );
                                 },
-                                onMore: () {
-                                  if (liveUserPlaylist != null &&
-                                      widget.onMoreInPlaylist != null) {
-                                    widget.onMoreInPlaylist!(
-                                      video,
-                                      liveUserPlaylist,
-                                    );
-                                  } else {
-                                    widget.onMore(video);
-                                  }
-                                },
                               );
-                            },
-                          );
-                        }
-                        return const _TrackSkeletonRow();
-                      }, childCount: _videos.length + skeletonCount),
-                    ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 180)),
-                  ],
+                            }
+                            return const _TrackSkeletonRow();
+                          }, childCount: visibleVideos.length + skeletonCount),
+                        ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 180)),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -3236,6 +3502,62 @@ class SettingsScreen extends StatelessWidget {
               ),
               const Divider(color: Color(0xff333333)),
             ],
+            const Divider(color: Color(0xff333333)),
+            const Padding(
+              padding: EdgeInsets.only(top: 8, bottom: 4),
+              child: Text(
+                'General',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: muted,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ),
+            AnimatedBuilder(
+              animation: AppSettingsService.instance,
+              builder: (context, _) {
+                final dir = AppSettingsService.instance.swipeDirection;
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.swipe_outlined, color: green),
+                  title: const Text(
+                    'Swipe to add to queue',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Choose swipe direction on songs',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                  trailing: DropdownButtonHideUnderline(
+                    child: DropdownButton<SwipeQueueDirection>(
+                      value: dir,
+                      dropdownColor: const Color(0xff282828),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      items: SwipeQueueDirection.values
+                          .map(
+                            (d) => DropdownMenuItem(
+                              value: d,
+                              child: Text(d.label),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (next) {
+                        if (next != null) {
+                          AppSettingsService.instance.setSwipeDirection(next);
+                        }
+                      },
+                    ),
+                  ),
+                );
+              },
+            ),
+            const Divider(color: Color(0xff333333)),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.feedback_outlined, color: green),
@@ -4765,70 +5087,109 @@ class _SwipeToQueueTileState extends State<_SwipeToQueueTile>
     final screenWidth = MediaQuery.sizeOf(context).width;
     final triggerThreshold = screenWidth * 0.45;
     final maxDrag = screenWidth * 0.55;
-    final reached = -_dragX >= triggerThreshold;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: (_) {
-        _resetController.stop();
-        _triggeredHaptic = false;
-      },
-      onHorizontalDragUpdate: (details) {
-        final next = (_dragX + details.delta.dx).clamp(-maxDrag, 0.0);
-        if (-next >= triggerThreshold && !_triggeredHaptic) {
-          _triggeredHaptic = true;
-          HapticFeedback.lightImpact();
-        } else if (-next < triggerThreshold) {
-          _triggeredHaptic = false;
-        }
-        if (next != _dragX) {
-          setState(() => _dragX = next);
-        }
-      },
-      onHorizontalDragEnd: (_) {
-        if (-_dragX >= triggerThreshold) {
-          widget.onQueue();
-        }
-        _animateBack();
-      },
-      onHorizontalDragCancel: _animateBack,
-      child: Stack(
-        alignment: Alignment.centerRight,
-        children: [
-          if (_dragX < 0)
-            Positioned.fill(
-              child: Container(
-                color: reached ? green : const Color(0xff188c44),
-                alignment: Alignment.centerRight,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      reached ? 'Release to queue' : 'Add to queue',
-                      style: const TextStyle(
-                        color: black,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12,
-                      ),
+    return AnimatedBuilder(
+      animation: AppSettingsService.instance,
+      builder: (context, _) {
+        final dir = AppSettingsService.instance.swipeDirection;
+        final allowRight =
+            dir == SwipeQueueDirection.right || dir == SwipeQueueDirection.both;
+        final allowLeft =
+            dir == SwipeQueueDirection.left || dir == SwipeQueueDirection.both;
+        final minDrag = allowLeft ? -maxDrag : 0.0;
+        final maxAllowedDrag = allowRight ? maxDrag : 0.0;
+        final reached = _dragX.abs() >= triggerThreshold;
+        final swipingRight = _dragX > 0;
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) {
+            _resetController.stop();
+            _triggeredHaptic = false;
+          },
+          onHorizontalDragUpdate: (details) {
+            final next = (_dragX + details.delta.dx).clamp(
+              minDrag,
+              maxAllowedDrag,
+            );
+            if (next.abs() >= triggerThreshold && !_triggeredHaptic) {
+              _triggeredHaptic = true;
+              HapticFeedback.lightImpact();
+            } else if (next.abs() < triggerThreshold) {
+              _triggeredHaptic = false;
+            }
+            if (next != _dragX) {
+              setState(() => _dragX = next);
+            }
+          },
+          onHorizontalDragEnd: (_) {
+            if (_dragX.abs() >= triggerThreshold) {
+              widget.onQueue();
+            }
+            _animateBack();
+          },
+          onHorizontalDragCancel: _animateBack,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (_dragX != 0)
+                Positioned.fill(
+                  child: Container(
+                    color: reached ? green : const Color(0xff188c44),
+                    alignment: swipingRight
+                        ? Alignment.centerLeft
+                        : Alignment.centerRight,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: swipingRight
+                          ? [
+                              Icon(
+                                reached
+                                    ? Icons.playlist_add_check
+                                    : Icons.queue_music,
+                                color: black,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                reached ? 'Release to queue' : 'Add to queue',
+                                style: const TextStyle(
+                                  color: black,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ]
+                          : [
+                              Text(
+                                reached ? 'Release to queue' : 'Add to queue',
+                                style: const TextStyle(
+                                  color: black,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Icon(
+                                reached
+                                    ? Icons.playlist_add_check
+                                    : Icons.queue_music,
+                                color: black,
+                              ),
+                            ],
                     ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      reached ? Icons.playlist_add_check : Icons.queue_music,
-                      color: black,
-                    ),
-                  ],
+                  ),
                 ),
+              Transform.translate(
+                offset: Offset(_dragX, 0),
+                child: _dragX != 0
+                    ? ColoredBox(color: black, child: widget.child)
+                    : widget.child,
               ),
-            ),
-          Transform.translate(
-            offset: Offset(_dragX, 0),
-            child: _dragX < 0
-                ? ColoredBox(color: black, child: widget.child)
-                : widget.child,
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
