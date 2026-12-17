@@ -1,54 +1,98 @@
 # Contributing to Youtify
 
-Thank you for your interest in contributing to **Youtify**! Follow the steps below to set up the project locally, test your changes, and open a pull request.
+Thank you for your interest in contributing to **Youtify**! Whether you are fixing a bug, improving the UI, optimizing playback, or adding backend features, your contributions are welcome.
 
-## Prerequisites
+---
 
-- **Flutter SDK** (`stable` channel, Dart 3.10+)
-- **Java 17** and **Android SDK** (for building/running on Android)
-- **Backend URL** (`AUTH_API_URL`, or run the backend locally for development)
+## Ways to Contribute
 
-## Local Setup
+- **Report Bugs**: [Open an issue](https://github.com/Chetan-KK/youtify/issues) with steps to reproduce, expected vs. actual behavior, device/OS details, and logs if available.
+- **Suggest Features**: Share your idea in an issue so we can align on design and scope before you spend time building it.
+- **Submit Pull Requests**: Pick up an open issue or propose an improvement via a PR.
 
-1. **Fork and clone** the repository:
+---
+
+## Development Setup
+
+### 1. Fork & Clone
+
+```bash
+git clone https://github.com/<your-username>/youtify.git
+cd youtify
+```
+
+### 2. Backend (`server/`)
+
+```bash
+cd server
+npm install
+cp .env.example .env
+```
+
+Configure `server/.env` (`DATABASE_URL`, `JWT_SECRET`, etc.), then sync Prisma and start the dev server:
+
+```bash
+npm run prisma:generate
+npm run prisma:push
+npm run dev
+```
+
+### 3. Flutter App
+
+Create a `.env` file in the repository root:
+
+```env
+AUTH_API_URL=https://youtify-server.vercel.app
+APP_MODE=dev
+DEV_API_URL=http://127.0.0.1:4000
+```
+
+If testing on a physical Android device over USB against your local server, forward the port:
+
+```bash
+adb reverse tcp:4000 tcp:4000
+```
+
+Then fetch packages and run:
+
+```bash
+flutter pub get
+flutter run
+```
+
+---
+
+## Project Conventions
+
+- **Keep code modular**:
+  - `lib/screens/` — full-page screens and tabs
+  - `lib/widgets/` — reusable UI components, tiles, bottom bars, and sheets
+  - `lib/services/` — state management, playback, room SSE sync, and API clients
+  - `lib/models/` & `lib/data/` — data models and static catalogs
+  - `server/src/routes/` — Express API endpoints
+- **Reuse existing components** (e.g., `ProfileAvatar`, `UserAvatar`, `showAppConfirmSheet`, `showAppTextInputSheet`, `spotify*` theme constants) rather than duplicating UI or dialogs.
+- **Never commit secrets**: keep `.env` files, keystores, and credentials out of git.
+
+---
+
+## Before Opening a Pull Request
+
+1. Create a focused branch from `main`:
    ```bash
-   git clone https://github.com/<your-username>/youtify.git
-   cd youtify
+   git checkout -b feat/your-change
    ```
-
-2. **Create a `.env` file** in the project root (never commit this file — it is already in `.gitignore`):
-   ```env
-   AUTH_API_URL=https://your-server.vercel.app
-   APP_MODE=dev
-   DEV_API_URL=http://127.0.0.1:4000
-   ```
-
-3. **Install dependencies** and run the app:
+2. Run static checks and confirm there are zero errors or warnings:
    ```bash
-   flutter pub get
-   flutter run
+   flutter analyze
+   node --check server/src/index.js
    ```
+3. Include a clear summary in your PR description:
+   - What changed and why
+   - Screenshots or screen recordings for any UI changes
+   - How you verified the changes
 
-## Project Structure
+---
 
-- `lib/main.dart` — App shell, Home, Search, Library, Settings, and playlist/collection views.
-- `lib/screens/` — Full-screen player (`player_screen.dart`), auth, and profile screens.
-- `lib/services/` — Playback (`player_service.dart`), auth, favorites, recent searches, and artwork color extraction.
-- `lib/widgets/` — Reusable UI components (`progressive_artwork.dart`, `spotify_ui.dart`).
-- `android/` — Android native foreground media service (`MediaKeepAliveService.kt`) and `MainActivity.kt`.
-- `.github/workflows/` — GitHub Actions CI for building split release APKs.
+## License
 
-## Code Quality & Pull Request Guidelines
-
-Before opening a pull request, please make sure:
-
-1. **Format & analyze Dart code**:
-   ```bash
-   dart format lib/
-   dart analyze lib/
-   ```
-   Ensure there are **0 errors** and **0 warnings**.
-2. **Keep secrets out of Git**: Never commit `.env`, API keys, keystores (`.jks`), `key.properties`, or built `.apk`/`.aab` binaries.
-3. **Keep UI consistent**: Prefer skeleton loaders for async loading states and reuse existing widgets in `lib/widgets/`.
-4. **Test your changes** on a real Android device or emulator (especially playback, queue, and background notification controls if touching `player_service.dart` or Kotlin files).
-5. **Write a clear PR description** explaining what changed and why.
+By contributing to Youtify, you agree that your contributions will be licensed under the [MIT License](LICENSE).
