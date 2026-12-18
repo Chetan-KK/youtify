@@ -307,8 +307,15 @@ class _RoomPanelSheet extends StatefulWidget {
 }
 
 class _RoomPanelSheetState extends State<_RoomPanelSheet> {
+  static const double _queueItemExtent = 72.0;
   bool _editing = false;
   bool _handledEnded = false;
+  late final ScrollController _queueScrollController = ScrollController(
+    initialScrollOffset:
+        (RoomService.instance.room?.currentIndex ?? 0) > 0
+            ? (RoomService.instance.room!.currentIndex * _queueItemExtent)
+            : 0.0,
+  );
 
   @override
   void initState() {
@@ -318,6 +325,7 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
 
   @override
   void dispose() {
+    _queueScrollController.dispose();
     RoomService.instance.removeListener(_onRoomChanged);
     super.dispose();
   }
@@ -584,6 +592,8 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
               Expanded(
                 child: isOwner
                     ? ReorderableListView.builder(
+                        scrollController: _queueScrollController,
+                        itemExtent: _queueItemExtent,
                         buildDefaultDragHandles: false,
                         itemCount: room.queue.length,
                         onReorderItem: (oldIndex, newIndex) async {
@@ -722,6 +732,8 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                         },
                       )
                     : ListView.builder(
+                        controller: _queueScrollController,
+                        itemExtent: _queueItemExtent,
                         itemCount: room.queue.length,
                         itemBuilder: (context, i) {
                           final track = room.queue[i];

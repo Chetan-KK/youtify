@@ -460,103 +460,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       context: context,
       backgroundColor: const Color(0xff242424),
       showDragHandle: true,
-      builder: (context) => AnimatedBuilder(
-        animation: player,
-        builder: (context, _) => SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: Text(
-                  'Playing from ${player.queueTitle}',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: player.queue.length,
-                  itemBuilder: (context, index) {
-                    final item = player.queue[index];
-                    final isCurrent = index == player.currentIndex;
-                    final isManualQueue =
-                        index > player.currentIndex &&
-                        index <= player.currentIndex + player.manualQueueCount;
-                    return ListTile(
-                      leading: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: ProgressiveArtwork(
-                          url: item.resolvedArtworkUrl,
-                          width: 44,
-                          height: 44,
-                          loadHd: false,
-                          fallbackIconSize: 20,
-                        ),
-                      ),
-                      title: Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: isCurrent ? spotifyGreen : Colors.white,
-                          fontWeight: isCurrent
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                      subtitle: Text(
-                        isManualQueue
-                            ? '${item.artist} • In queue'
-                            : item.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: isManualQueue ? spotifyGreen : spotifyMuted,
-                          fontSize: 11,
-                        ),
-                      ),
-                      trailing: SizedBox(
-                        width: 40,
-                        height: 40,
-                        child: isCurrent
-                            ? Center(
-                                child: PlayingBarsIcon(
-                                  playing: player.isPlaying,
-                                  color: spotifyGreen,
-                                  size: 18,
-                                ),
-                              )
-                            : IconButton(
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 40,
-                                  minHeight: 40,
-                                ),
-                                onPressed: () => player.removeFromQueue(index),
-                                icon: const Icon(
-                                  Icons.close,
-                                  color: spotifyMuted,
-                                  size: 18,
-                                ),
-                                tooltip: 'Remove from queue',
-                              ),
-                      ),
-                      onTap: () {
-                        Navigator.pop(context);
-                        player.playFromQueueIndex(index);
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      builder: (context) => _PlayerQueueSheet(player: player),
     );
   }
 
@@ -650,4 +554,132 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ),
     );
   }
+}
+
+class _PlayerQueueSheet extends StatefulWidget {
+  const _PlayerQueueSheet({required this.player});
+
+  final PlayerService player;
+
+  @override
+  State<_PlayerQueueSheet> createState() => _PlayerQueueSheetState();
+}
+
+class _PlayerQueueSheetState extends State<_PlayerQueueSheet> {
+  static const double _itemExtent = 72.0;
+  late final ScrollController _scrollController = ScrollController(
+    initialScrollOffset: widget.player.currentIndex > 0
+        ? widget.player.currentIndex * _itemExtent
+        : 0.0,
+  );
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: widget.player,
+    builder: (context, _) {
+      final player = widget.player;
+      return SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Text(
+                'Playing from ${player.queueTitle}',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                controller: _scrollController,
+                itemExtent: _itemExtent,
+                itemCount: player.queue.length,
+                itemBuilder: (context, index) {
+                  final item = player.queue[index];
+                  final isCurrent = index == player.currentIndex;
+                  final isManualQueue =
+                      index > player.currentIndex &&
+                      index <= player.currentIndex + player.manualQueueCount;
+                  return ListTile(
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: ProgressiveArtwork(
+                        url: item.resolvedArtworkUrl,
+                        width: 44,
+                        height: 44,
+                        loadHd: false,
+                        fallbackIconSize: 20,
+                      ),
+                    ),
+                    title: Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isCurrent ? spotifyGreen : Colors.white,
+                        fontWeight: isCurrent
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    subtitle: Text(
+                      isManualQueue
+                          ? '${item.artist} • In queue'
+                          : item.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isManualQueue ? spotifyGreen : spotifyMuted,
+                        fontSize: 11,
+                      ),
+                    ),
+                    trailing: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: isCurrent
+                          ? Center(
+                              child: PlayingBarsIcon(
+                                playing: player.isPlaying,
+                                color: spotifyGreen,
+                                size: 18,
+                              ),
+                            )
+                          : IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 40,
+                                minHeight: 40,
+                              ),
+                              onPressed: () => player.removeFromQueue(index),
+                              icon: const Icon(
+                                Icons.close,
+                                color: spotifyMuted,
+                                size: 18,
+                              ),
+                              tooltip: 'Remove from queue',
+                            ),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      player.playFromQueueIndex(index);
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 }
