@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'data/demo_catalog.dart';
 import 'models/media_models.dart';
 import 'screens/collection_screen.dart';
+import 'screens/friends_screen.dart';
 import 'screens/home_tab.dart';
 import 'screens/library_tab.dart';
 import 'screens/player_screen.dart';
@@ -674,6 +675,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
         onSeeAllLibrary: () => _selectTab(2),
         onSettings: _openSettings,
         onProfile: _openProfile,
+        onFriends: _openFriends,
       ),
       SearchTab(
         controller: searchController,
@@ -767,6 +769,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
   void _push(Widget page) =>
       _activeNav.push(MaterialPageRoute<void>(builder: (_) => page));
   void _openSettings() => _push(const SettingsScreen());
+  void _openFriends() => _push(const FriendsScreen());
   void _openProfile() => _push(
     UserProfileScreen(
       likedCount: liked.length,

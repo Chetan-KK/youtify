@@ -1076,9 +1076,7 @@ class _PlaylistSearchResultsScreenState
         ),
       ),
       body: _loadingInitial
-          ? const Center(
-              child: CircularProgressIndicator(color: spotifyGreen),
-            )
+          ? const Center(child: SpotifyLoader(size: 28))
           : totalCount == 0
           ? Center(
               child: Padding(
@@ -1143,14 +1141,7 @@ class _PlaylistSearchResultsScreenState
                     padding: const EdgeInsets.only(bottom: 220, top: 8),
                     child: _loadingMore
                         ? const Center(
-                            child: SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: spotifyGreen,
-                              ),
-                            ),
+                            child: SpotifyLoader(size: 24, strokeWidth: 2.5),
                           )
                         : const SizedBox.shrink(),
                   ),

@@ -353,14 +353,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   shape: const StadiumBorder(),
                 ),
                 child: _sending
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: spotifyBlack,
-                        ),
-                      )
+                    ? const SpotifyButtonLoader(size: 20, strokeWidth: 2.2)
                     : const Text(
                         'Send Feedback',
                         style: TextStyle(

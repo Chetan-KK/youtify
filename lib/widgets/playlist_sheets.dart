@@ -229,14 +229,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                               ),
                             ),
                             trailing: _pendingTargetId == '__liked__'
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: spotifyGreen,
-                                    ),
-                                  )
+                                ? const SpotifyLoader(size: 22, strokeWidth: 2)
                                 : Icon(
                                     isLiked
                                         ? Icons.check_circle
@@ -347,14 +340,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                                 ),
                               ),
                               trailing: _pendingTargetId == pl.id
-                                  ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: spotifyGreen,
-                                      ),
-                                    )
+                                  ? const SpotifyLoader(size: 22, strokeWidth: 2)
                                   : Icon(
                                       inPlaylist
                                           ? Icons.check_circle
@@ -552,14 +538,7 @@ class _CreatePlaylistSheetState extends State<_CreatePlaylistSheet> {
                     shape: const StadiumBorder(),
                   ),
                   child: _creating
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: spotifyBlack,
-                          ),
-                        )
+                      ? const SpotifyButtonLoader(size: 18, strokeWidth: 2)
                       : const Text(
                           'Create',
                           style: TextStyle(fontWeight: FontWeight.w800),
@@ -895,14 +874,7 @@ class _ImportSpotifyPlaylistSheetState
                 padding: EdgeInsets.symmetric(vertical: 20),
                 child: Column(
                   children: [
-                    SizedBox(
-                      width: 26,
-                      height: 26,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: spotifyGreen,
-                      ),
-                    ),
+                    SpotifyLoader(size: 26, strokeWidth: 2.5),
                     SizedBox(height: 12),
                     Text(
                       'Loading playlist info...',

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/demo_catalog.dart';
 import '../models/media_models.dart';
 import '../services/availability_service.dart';
+import '../services/friends_service.dart';
 import '../services/liked_playlists_service.dart';
 import '../services/update_service.dart';
 import '../services/user_playlists_service.dart';
@@ -24,6 +25,7 @@ class HomeTab extends StatelessWidget {
     required this.onSeeAllLibrary,
     required this.onSettings,
     required this.onProfile,
+    required this.onFriends,
   });
 
   final List<Video> videos;
@@ -39,11 +41,14 @@ class HomeTab extends StatelessWidget {
   final VoidCallback onSeeAllLibrary;
   final VoidCallback onSettings;
   final VoidCallback onProfile;
+  final VoidCallback onFriends;
 
   @override
   Widget build(BuildContext context) => CustomScrollView(
     slivers: [
-      SliverToBoxAdapter(child: _HomeTopBar(onProfile: onProfile)),
+      SliverToBoxAdapter(
+        child: _HomeTopBar(onProfile: onProfile, onFriends: onFriends),
+      ),
       AnimatedBuilder(
         animation: LikedPlaylistsService.instance,
         builder: (context, _) {
@@ -210,8 +215,9 @@ class HomeTab extends StatelessWidget {
 }
 
 class _HomeTopBar extends StatefulWidget {
-  const _HomeTopBar({required this.onProfile});
+  const _HomeTopBar({required this.onProfile, required this.onFriends});
   final VoidCallback onProfile;
+  final VoidCallback onFriends;
 
   @override
   State<_HomeTopBar> createState() => _HomeTopBarState();
@@ -270,6 +276,54 @@ class _HomeTopBarState extends State<_HomeTopBar> {
                       Icons.download_rounded,
                       size: 18,
                       color: spotifyGreen,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        AnimatedBuilder(
+          animation: FriendsService.instance,
+          builder: (context, _) {
+            final hasIncoming =
+                FriendsService.instance.incomingRequests.isNotEmpty;
+            return Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Tooltip(
+                message: 'Friends',
+                child: InkWell(
+                  onTap: widget.onFriends,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: spotifySurface,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        const Icon(
+                          Icons.people_outline_rounded,
+                          size: 19,
+                          color: Colors.white,
+                        ),
+                        if (hasIncoming)
+                          Positioned(
+                            top: 6,
+                            right: 6,
+                            child: Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(
+                                color: spotifyGreen,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),

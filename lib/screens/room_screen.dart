@@ -277,14 +277,7 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
                     shape: const StadiumBorder(),
                   ),
                   child: _joining
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: spotifyBlack,
-                          ),
-                        )
+                      ? const SpotifyButtonLoader(size: 18, strokeWidth: 2)
                       : const Text(
                           'Join',
                           style: TextStyle(fontWeight: FontWeight.w800),
@@ -379,9 +372,7 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
       builder: (context, _) {
         final room = RoomService.instance.room;
         if (room == null) {
-          return const Center(
-            child: CircularProgressIndicator(color: spotifyGreen),
-          );
+          return const Center(child: SpotifyLoader(size: 28));
         }
 
         final isOwner = RoomService.instance.isOwner;
@@ -532,14 +523,7 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                           Row(
                             children: [
                               if (isBufferingOrLoading) ...[
-                                const SizedBox(
-                                  width: 11,
-                                  height: 11,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 1.8,
-                                    color: spotifyGreen,
-                                  ),
-                                ),
+                                const SpotifyLoader(size: 11, strokeWidth: 1.8),
                                 const SizedBox(width: 6),
                               ],
                               Expanded(
@@ -695,14 +679,9 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                         ),
                                         alignment: Alignment.center,
                                         child: isBufferingOrLoading
-                                            ? const SizedBox(
-                                                width: 16,
-                                                height: 16,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                      color: spotifyBlack,
-                                                    ),
+                                            ? const SpotifyButtonLoader(
+                                                size: 16,
+                                                strokeWidth: 2,
                                               )
                                             : Icon(
                                                 player.isPlaying
@@ -968,7 +947,7 @@ class _RoomAddSongSheetState extends State<_RoomAddSongSheet> {
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.all(20),
-                  child: CircularProgressIndicator(color: spotifyGreen),
+                  child: SpotifyLoader(size: 28),
                 )
               else if (_error != null)
                 Padding(

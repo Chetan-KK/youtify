@@ -34,14 +34,7 @@ class SpotifyPrimaryButton extends StatelessWidget {
         shape: const StadiumBorder(),
       ),
       child: loading
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: spotifyBlack,
-              ),
-            )
+          ? const SpotifyButtonLoader(size: 20, strokeWidth: 2.4)
           : Text(
               label,
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
@@ -467,6 +460,44 @@ class _PlayingBarsIconState extends State<PlayingBarsIcon>
       ),
     );
   }
+}
+
+class SpotifyLoader extends StatelessWidget {
+  const SpotifyLoader({
+    super.key,
+    this.size = 24,
+    this.strokeWidth = 2.4,
+    this.color = spotifyGreen,
+  });
+
+  final double size;
+  final double strokeWidth;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: size,
+    height: size,
+    child: CircularProgressIndicator(strokeWidth: strokeWidth, color: color),
+  );
+}
+
+class SpotifyButtonLoader extends StatelessWidget {
+  const SpotifyButtonLoader({
+    super.key,
+    this.size = 16,
+    this.strokeWidth = 2.2,
+  });
+
+  final double size;
+  final double strokeWidth;
+
+  @override
+  Widget build(BuildContext context) => SpotifyLoader(
+    size: size,
+    strokeWidth: strokeWidth,
+    color: spotifyBlack,
+  );
 }
 
 Future<bool> showAppConfirmSheet(

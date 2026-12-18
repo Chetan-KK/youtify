@@ -54,9 +54,10 @@ class ProfileAvatar extends StatelessWidget {
     if (url != null && url.isNotEmpty) {
       final size = radius * 2;
       return ClipOval(
-        child: SizedBox(
+        child: Container(
           width: size,
           height: size,
+          color: spotifySurface,
           child: Image.network(
             url,
             fit: BoxFit.cover,

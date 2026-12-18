@@ -185,14 +185,7 @@ class CollapsedRoomBar extends StatelessWidget {
               child: Row(
                 children: [
                   if (isLoading) ...[
-                    const SizedBox(
-                      width: 13,
-                      height: 13,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: spotifyGreen,
-                      ),
-                    ),
+                    const SpotifyLoader(size: 13, strokeWidth: 2),
                     const SizedBox(width: 8),
                   ],
                   Expanded(
