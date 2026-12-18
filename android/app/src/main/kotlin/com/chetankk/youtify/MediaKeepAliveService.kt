@@ -595,7 +595,7 @@ class MediaKeepAliveService : Service() {
         builder
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_youtify)
             .setContentIntent(pendingIntent)
             .setOngoing(currentIsPlaying)
             .setVisibility(Notification.VISIBILITY_PUBLIC)

@@ -72,6 +72,7 @@ class _RoomInviteSheet extends StatefulWidget {
 class _RoomInviteSheetState extends State<_RoomInviteSheet> {
   final Set<String> _sendingIds = {};
   final Set<String> _invitedIds = {};
+  String? _error;
 
   @override
   void initState() {
@@ -85,18 +86,19 @@ class _RoomInviteSheetState extends State<_RoomInviteSheet> {
     if (_sendingIds.contains(friend.id) || _invitedIds.contains(friend.id)) {
       return;
     }
-    setState(() => _sendingIds.add(friend.id));
+    setState(() {
+      _sendingIds.add(friend.id);
+      _error = null;
+    });
     try {
       await RoomService.instance.inviteFriend(friend.id);
       if (!mounted) return;
       setState(() => _invitedIds.add(friend.id));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('RoomException: ', ''))),
-        );
+      setState(() {
+        _error = e.toString().replaceFirst('RoomException: ', '');
+      });
     } finally {
       if (mounted) setState(() => _sendingIds.remove(friend.id));
     }
@@ -188,6 +190,16 @@ class _RoomInviteSheetState extends State<_RoomInviteSheet> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        _error!,
+                        style: const TextStyle(
+                          color: Colors.orangeAccent,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     ConstrainedBox(
                       constraints: BoxConstraints(

@@ -46,8 +46,8 @@ class PushNotificationService {
     try {
       await Firebase.initializeApp();
       _firebaseReady = true;
-    } catch (_) {
-      // google-services.json not configured yet; skip push setup gracefully.
+    } catch (e) {
+      debugPrint('PushNotificationService init skipped: $e');
       return;
     }
 
@@ -60,12 +60,21 @@ class PushNotificationService {
       );
 
       AuthService.instance.addListener(_onAuthChanged);
-      messaging.onRegistered.listen((token) {
+      // ignore: deprecated_member_use
+      messaging.onTokenRefresh.listen((token) {
         _currentFcmToken = token;
         _uploadToken(token);
       });
-      await messaging.register();
+      // ignore: deprecated_member_use
+      final token = await messaging.getToken();
+      debugPrint('PushNotificationService: got token=${token != null && token.isNotEmpty}');
+      if (token != null && token.isNotEmpty) {
+        _currentFcmToken = token;
+      }
       _syncTokenIfNeeded();
+      if (_currentFcmToken != null && AuthService.instance.token != null) {
+        unawaited(_uploadToken(_currentFcmToken!));
+      }
 
       FirebaseMessaging.onMessage.listen((message) {
         final invite = _parseRoomInvite(message.data);
@@ -88,7 +97,9 @@ class PushNotificationService {
           _onRoomInvite?.call(invite, openedFromTap: true);
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('PushNotificationService setup error: $e');
+    }
   }
 
   RoomInvitePayload? _parseRoomInvite(Map<String, dynamic> data) {
@@ -109,19 +120,26 @@ class PushNotificationService {
 
   void _syncTokenIfNeeded() {
     final userId = AuthService.instance.currentUser?.id;
-    if (userId == _lastSyncedUserId) return;
-    _lastSyncedUserId = userId;
-    if (userId != null && _currentFcmToken != null) {
-      unawaited(_uploadToken(_currentFcmToken!));
+    if (userId == null) {
+      _lastSyncedUserId = null;
+      return;
     }
+    if (_currentFcmToken == null || userId == _lastSyncedUserId) return;
+    _lastSyncedUserId = userId;
+    unawaited(_uploadToken(_currentFcmToken!));
   }
 
   Future<void> _uploadToken(String token) async {
     final authToken = AuthService.instance.token;
     final base = AuthService.instance.apiBaseUrl;
-    if (authToken == null || base.isEmpty) return;
+    if (authToken == null || base.isEmpty) {
+      debugPrint(
+        'PushNotificationService: skip upload auth=${authToken != null} base=$base',
+      );
+      return;
+    }
     try {
-      await http
+      final res = await http
           .post(
             Uri.parse('$base/auth/fcm-token'),
             headers: {
@@ -131,6 +149,9 @@ class PushNotificationService {
             body: jsonEncode({'token': token}),
           )
           .timeout(const Duration(seconds: 8));
-    } catch (_) {}
+      debugPrint('PushNotificationService: upload status=${res.statusCode}');
+    } catch (e) {
+      debugPrint('PushNotificationService: upload error: $e');
+    }
   }
 }

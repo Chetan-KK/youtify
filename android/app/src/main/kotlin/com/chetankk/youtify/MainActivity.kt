@@ -1,5 +1,7 @@
 package com.chetankk.youtify
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -47,6 +49,17 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            val channel = NotificationChannel(
+                "youtify_invites",
+                "Room Invites",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Notifications when friends invite you to a listening room"
+            }
+            manager?.createNotificationChannel(channel)
+        }
         deliverSharedIntent(intent)
     }
 
