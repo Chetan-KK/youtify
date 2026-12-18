@@ -98,6 +98,8 @@ class _YoutifyShellState extends State<YoutifyShell> {
   final recent = <Video>[];
   bool loadingCatalog = false;
 
+  static const _shareChannel = MethodChannel('youtify/share');
+
   Set<String> get liked => FavoritesService.instance.ids;
 
   @override
@@ -105,6 +107,50 @@ class _YoutifyShellState extends State<YoutifyShell> {
     super.initState();
     _checkForAppUpdate();
     RoomService.instance.addListener(_onGlobalRoomChange);
+    _shareChannel.setMethodCallHandler(_handleShareMethod);
+    _checkInitialSharedText();
+  }
+
+  Future<void> _handleShareMethod(MethodCall call) async {
+    if (call.method == 'onSharedText') {
+      _handleSharedText(call.arguments as String?);
+    }
+  }
+
+  Future<void> _checkInitialSharedText() async {
+    try {
+      final text = await _shareChannel.invokeMethod<String>(
+        'getInitialSharedText',
+      );
+      if (text != null && text.trim().isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _handleSharedText(text);
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleSharedText(String? raw) async {
+    if (!mounted || raw == null || raw.trim().isEmpty) return;
+    final match = RegExp(
+      r'(https?://(?:open\.spotify\.com/(?:intl-[a-z-]+/)?(?:playlist|album)/[A-Za-z0-9]+|spotify\.link/[A-Za-z0-9]+|spotify\.app\.link/[A-Za-z0-9]+|spoti\.fi/[A-Za-z0-9]+)[^\s]*|spotify:(?:playlist|album):[A-Za-z0-9]+)',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    if (match == null) return;
+    final playlistUrl = match.group(0)!;
+    final imported = await showImportSpotifyPlaylistSheet(
+      context,
+      initialUrl: playlistUrl,
+      showPreview: true,
+    );
+    if (imported != null && mounted) {
+      setState(() => tab = 2);
+      openCollection(
+        imported.name,
+        items: imported.tracks,
+        userPlaylist: imported,
+      );
+    }
   }
 
   void _onGlobalRoomChange() {

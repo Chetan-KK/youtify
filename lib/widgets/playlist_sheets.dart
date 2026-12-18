@@ -611,21 +611,47 @@ class _CreatePlaylistSheetState extends State<_CreatePlaylistSheet> {
   }
 }
 
-Future<UserPlaylist?> showImportSpotifyPlaylistSheet(BuildContext context) =>
-    showModalBottomSheet<UserPlaylist?>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: const Color(0xff1e1e1e),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (_) => const _ImportSpotifyPlaylistSheet(),
-    );
+Future<UserPlaylist?> showImportSpotifyPlaylistSheet(
+  BuildContext context, {
+  String? initialUrl,
+  bool showPreview = false,
+}) => showModalBottomSheet<UserPlaylist?>(
+  context: context,
+  useRootNavigator: true,
+  isScrollControlled: true,
+  useSafeArea: true,
+  backgroundColor: const Color(0xff1e1e1e),
+  shape: const RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+  ),
+  builder: (_) => _ImportSpotifyPlaylistSheet(
+    initialUrl: initialUrl,
+    showPreview: showPreview,
+  ),
+);
+
+class _SpotifyPreviewInfo {
+  const _SpotifyPreviewInfo({
+    required this.name,
+    required this.ownerName,
+    required this.trackCount,
+    this.coverUrl,
+  });
+
+  final String name;
+  final String ownerName;
+  final int trackCount;
+  final String? coverUrl;
+}
 
 class _ImportSpotifyPlaylistSheet extends StatefulWidget {
-  const _ImportSpotifyPlaylistSheet();
+  const _ImportSpotifyPlaylistSheet({
+    this.initialUrl,
+    this.showPreview = false,
+  });
+
+  final String? initialUrl;
+  final bool showPreview;
 
   @override
   State<_ImportSpotifyPlaylistSheet> createState() =>
@@ -635,11 +661,68 @@ class _ImportSpotifyPlaylistSheet extends StatefulWidget {
 class _ImportSpotifyPlaylistSheetState
     extends State<_ImportSpotifyPlaylistSheet> {
   final _urlController = TextEditingController();
+  var _loadingPreview = false;
+  _SpotifyPreviewInfo? _preview;
   var _importing = false;
   double _progress = 0;
   String _statusLabel = 'Matching songs on YouTube...';
   String _currentSong = '';
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialUrl?.trim();
+    if (initial != null && initial.isNotEmpty) {
+      _urlController.text = initial;
+      if (widget.showPreview) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _loadPreview();
+        });
+      }
+    }
+  }
+
+  Future<void> _loadPreview() async {
+    final rawUrl = _urlController.text.trim();
+    final base = AuthService.instance.apiBaseUrl;
+    if (rawUrl.isEmpty || base.isEmpty) return;
+    setState(() {
+      _loadingPreview = true;
+      _error = null;
+    });
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$base/youtube/spotify-preview'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'url': rawUrl}),
+          )
+          .timeout(const Duration(seconds: 12));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200) {
+        throw Exception(
+          (data['error'] as String?) ?? 'Could not load playlist info.',
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _preview = _SpotifyPreviewInfo(
+          name: (data['name'] as String?) ?? 'Spotify Playlist',
+          ownerName: (data['ownerName'] as String?) ?? '',
+          trackCount: (data['trackCount'] as num?)?.toInt() ?? 0,
+          coverUrl: data['coverUrl'] as String?,
+        );
+        _loadingPreview = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceFirst('Exception: ', '');
+        _loadingPreview = false;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -806,23 +889,122 @@ class _ImportSpotifyPlaylistSheetState
             style: TextStyle(color: spotifyMuted, fontSize: 12.5),
           ),
           const SizedBox(height: 18),
-          TextField(
-            controller: _urlController,
-            autofocus: true,
-            enabled: !_importing,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            decoration: const InputDecoration(
-              hintText: 'https://open.spotify.com/playlist/...',
-              hintStyle: TextStyle(color: Colors.white38),
-              enabledBorder: UnderlineInputBorder(
-                borderSide: BorderSide(color: Colors.white38),
+          if (widget.showPreview) ...[
+            if (_loadingPreview)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: spotifyGreen,
+                      ),
+                    ),
+                    SizedBox(height: 12),
+                    Text(
+                      'Loading playlist info...',
+                      style: TextStyle(color: spotifyMuted, fontSize: 13),
+                    ),
+                  ],
+                ),
+              )
+            else if (_preview != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xff282828),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: _preview!.coverUrl != null &&
+                              _preview!.coverUrl!.isNotEmpty
+                          ? Image.network(
+                              _preview!.coverUrl!,
+                              width: 60,
+                              height: 60,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Container(
+                                width: 60,
+                                height: 60,
+                                color: spotifySurface,
+                                child: const Icon(
+                                  Icons.queue_music,
+                                  color: spotifyGreen,
+                                ),
+                              ),
+                            )
+                          : Container(
+                              width: 60,
+                              height: 60,
+                              color: spotifySurface,
+                              child: const Icon(
+                                Icons.queue_music,
+                                color: spotifyGreen,
+                              ),
+                            ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _preview!.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              if (_preview!.trackCount > 0)
+                                _preview!.trackCount >= 100
+                                    ? '100+ songs'
+                                    : '${_preview!.trackCount} songs',
+                              if (_preview!.ownerName.isNotEmpty)
+                                _preview!.ownerName,
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: spotifyMuted,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              focusedBorder: UnderlineInputBorder(
-                borderSide: BorderSide(color: spotifyGreen, width: 2),
+          ] else
+            TextField(
+              controller: _urlController,
+              autofocus: true,
+              enabled: !_importing,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              decoration: const InputDecoration(
+                hintText: 'https://open.spotify.com/playlist/...',
+                hintStyle: TextStyle(color: Colors.white38),
+                enabledBorder: UnderlineInputBorder(
+                  borderSide: BorderSide(color: Colors.white38),
+                ),
+                focusedBorder: UnderlineInputBorder(
+                  borderSide: BorderSide(color: spotifyGreen, width: 2),
+                ),
               ),
+              onSubmitted: (_) => _importing ? null : _import(),
             ),
-            onSubmitted: (_) => _importing ? null : _import(),
-          ),
           if (_error != null) ...[
             const SizedBox(height: 10),
             Text(
@@ -893,13 +1075,17 @@ class _ImportSpotifyPlaylistSheetState
                     padding: const EdgeInsets.symmetric(vertical: 13),
                     shape: const StadiumBorder(),
                   ),
-                  child: const Text('Cancel'),
+                  child: Text(widget.showPreview ? 'Close' : 'Cancel'),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: FilledButton(
-                  onPressed: _importing ? null : _import,
+                  onPressed: (_importing ||
+                          _loadingPreview ||
+                          (widget.showPreview && _preview == null))
+                      ? null
+                      : _import,
                   style: FilledButton.styleFrom(
                     backgroundColor: spotifyGreen,
                     foregroundColor: spotifyBlack,
