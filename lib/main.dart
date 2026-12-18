@@ -25,6 +25,7 @@ import 'services/availability_service.dart';
 import 'services/favorites_service.dart';
 import 'services/liked_playlists_service.dart';
 import 'services/player_service.dart';
+import 'services/push_notification_service.dart';
 import 'services/recent_searches_service.dart';
 import 'services/room_service.dart';
 import 'services/update_service.dart';
@@ -110,6 +111,48 @@ class _YoutifyShellState extends State<YoutifyShell> {
     RoomService.instance.addListener(_onGlobalRoomChange);
     _shareChannel.setMethodCallHandler(_handleShareMethod);
     _checkInitialSharedText();
+    PushNotificationService.instance.init(onRoomInvite: _handleRoomInvite);
+  }
+
+  Future<void> _handleRoomInvite(
+    RoomInvitePayload invite, {
+    required bool openedFromTap,
+  }) async {
+    if (!mounted) return;
+    if (openedFromTap) {
+      await _joinInvitedRoom(invite.roomCode);
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Text(
+            '${invite.senderName} invited you to "${invite.roomTitle}"',
+          ),
+          action: SnackBarAction(
+            label: 'Join',
+            textColor: green,
+            onPressed: () => _joinInvitedRoom(invite.roomCode),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _joinInvitedRoom(String code) async {
+    try {
+      await RoomService.instance.joinRoom(code);
+      if (!mounted) return;
+      showRoomSheet(context);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('RoomException: ', ''))),
+        );
+    }
   }
 
   Future<void> _handleShareMethod(MethodCall call) async {

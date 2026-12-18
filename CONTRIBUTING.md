@@ -60,6 +60,13 @@ flutter pub get
 flutter run
 ```
 
+### 4. Push Notifications (Optional — Free Firebase Spark Plan)
+
+If you are working on friend room-invite push notifications:
+1. Create a free Firebase project (Spark plan) and add an Android app with package `com.chetankk.youtify`.
+2. Place `google-services.json` at `android/app/google-services.json` (already git-ignored; Gradle applies the Google Services plugin automatically only when this file exists).
+3. Generate a Firebase service account private key JSON and set `FIREBASE_SERVICE_ACCOUNT_JSON` in `server/.env`.
+
 ---
 
 ## Project Conventions

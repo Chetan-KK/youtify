@@ -1,4 +1,4 @@
-package com.example.youtify
+package com.chetankk.youtify
 
 import android.annotation.SuppressLint
 import android.app.Notification

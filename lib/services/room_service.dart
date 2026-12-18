@@ -237,6 +237,31 @@ class RoomService extends ChangeNotifier {
     return joined;
   }
 
+  Future<void> inviteFriend(String friendId) async {
+    final active = _room;
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (active == null || token == null || base.isEmpty) {
+      throw const RoomException('You must be logged in and in a room.');
+    }
+    final response = await http
+        .post(
+          Uri.parse('$base/rooms/${active.code}/invite'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({'friendId': friendId}),
+        )
+        .timeout(const Duration(seconds: 10));
+    final data = _decodeJson(response.body);
+    if (response.statusCode != 200) {
+      throw RoomException(
+        data['error'] as String? ?? 'Could not send invite.',
+      );
+    }
+  }
+
   Future<void> leaveRoom() async {
     _detachOwnerListener();
     _seekDebounce?.cancel();

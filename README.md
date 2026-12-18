@@ -170,6 +170,17 @@ flutter analyze
 flutter build apk --split-per-abi
 ```
 
+### 3. Push Notifications Setup (Optional — Free Firebase Spark Plan)
+
+Room friend invites use **Firebase Cloud Messaging (FCM)**, which is **100% free** on Firebase's Spark (No-Cost) plan with no credit card required. The app still builds and runs without it.
+
+1. Create a free project in the [Firebase Console](https://console.firebase.google.com/) and register an Android app with package name `com.chetankk.youtify`.
+2. Download `google-services.json` and place it at `android/app/google-services.json` (git-ignored).
+3. In Firebase Console -> **Project settings -> Service accounts**, click **Generate new private key** to download the JSON key, and set it in `server/.env` (and Vercel Environment Variables in production):
+   ```env
+   FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account",...}
+   ```
+
 ---
 
 ## Contributing

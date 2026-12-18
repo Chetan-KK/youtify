@@ -135,7 +135,7 @@ class PlayerService extends ChangeNotifier {
     FavoritesService.instance.addListener(_syncNotification);
     try {
       await JustAudioBackground.init(
-        androidNotificationChannelId: 'com.example.youtify.audio',
+        androidNotificationChannelId: 'com.chetankk.youtify.audio',
         androidNotificationChannelName: 'Youtify Playback',
         androidNotificationOngoing: true,
       );

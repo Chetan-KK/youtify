@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/media_models.dart';
 import '../services/auth_service.dart';
+import '../services/friends_service.dart';
 import '../services/player_service.dart';
 import '../services/room_service.dart';
 import '../widgets/media_tiles.dart';
@@ -42,71 +43,227 @@ Future<void> showInviteRoomSheet(BuildContext context, RoomState room) async {
   await showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
+    isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: const Color(0xff1e1e1e),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
     ),
-    builder: (ctx) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 22),
-            const Text(
-              'Invite friends to your Room',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: room.code));
-                if (!ctx.mounted) return;
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(content: Text('Copied room code: ${room.code}')),
-                  );
-              },
-              icon: const Icon(Icons.copy_rounded, size: 18),
-              label: Text(
-                'Copy code · ${room.code}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14.5,
-                  letterSpacing: 0.6,
-                ),
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: spotifyGreen,
-                foregroundColor: spotifyBlack,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 13,
-                ),
-                shape: const StadiumBorder(),
-              ),
-            ),
-          ],
-        ),
-      ),
+    builder: (ctx) => _RoomInviteSheet(
+      roomCode: room.code,
+      parentContext: context,
     ),
   );
+}
+
+class _RoomInviteSheet extends StatefulWidget {
+  const _RoomInviteSheet({
+    required this.roomCode,
+    required this.parentContext,
+  });
+
+  final String roomCode;
+  final BuildContext parentContext;
+
+  @override
+  State<_RoomInviteSheet> createState() => _RoomInviteSheetState();
+}
+
+class _RoomInviteSheetState extends State<_RoomInviteSheet> {
+  final Set<String> _sendingIds = {};
+  final Set<String> _invitedIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (AuthService.instance.isAuthenticated) {
+      FriendsService.instance.load();
+    }
+  }
+
+  Future<void> _invite(FriendUser friend) async {
+    if (_sendingIds.contains(friend.id) || _invitedIds.contains(friend.id)) {
+      return;
+    }
+    setState(() => _sendingIds.add(friend.id));
+    try {
+      await RoomService.instance.inviteFriend(friend.id);
+      if (!mounted) return;
+      setState(() => _invitedIds.add(friend.id));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('RoomException: ', ''))),
+        );
+    } finally {
+      if (mounted) setState(() => _sendingIds.remove(friend.id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
+          child: AnimatedBuilder(
+            animation: FriendsService.instance,
+            builder: (context, _) {
+              final friends = FriendsService.instance.friends;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  const Text(
+                    'Invite friends to your Room',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Center(
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: widget.roomCode),
+                        );
+                        if (!context.mounted) return;
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(widget.parentContext)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Copied room code: ${widget.roomCode}',
+                              ),
+                            ),
+                          );
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: Text(
+                        'Copy code · ${widget.roomCode}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: spotifyGreen,
+                        foregroundColor: spotifyBlack,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 13,
+                        ),
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                  ),
+                  if (friends.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    const Divider(color: Colors.white12, height: 1),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Invite friends',
+                      style: TextStyle(
+                        color: spotifyMuted,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(context).height * 0.32,
+                      ),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: friends.length,
+                        itemBuilder: (context, i) {
+                          final friend = friends[i];
+                          final sending = _sendingIds.contains(friend.id);
+                          final invited = _invitedIds.contains(friend.id);
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: ProfileAvatar(
+                              avatarUrl: friend.avatarUrl,
+                              initials: friend.initials,
+                              radius: 19,
+                            ),
+                            title: Text(
+                              friend.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                            trailing: FilledButton(
+                              onPressed: (sending || invited)
+                                  ? null
+                                  : () => _invite(friend),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: invited
+                                    ? spotifySurface
+                                    : spotifyGreen,
+                                disabledBackgroundColor: invited
+                                    ? spotifySurface
+                                    : spotifyGreen.withValues(alpha: 0.6),
+                                foregroundColor: invited
+                                    ? spotifyMuted
+                                    : spotifyBlack,
+                                disabledForegroundColor: spotifyMuted,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 6,
+                                ),
+                                minimumSize: const Size(74, 32),
+                                shape: const StadiumBorder(),
+                              ),
+                              child: sending
+                                  ? const SpotifyButtonLoader(
+                                      size: 14,
+                                      strokeWidth: 2,
+                                    )
+                                  : Text(
+                                      invited ? 'Invited' : 'Invite',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Future<void> showJoinRoomDialog(BuildContext context) async {

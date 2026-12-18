@@ -1,4 +1,4 @@
-package com.example.youtify
+package com.chetankk.youtify
 
 import android.content.Intent
 import android.os.Build
