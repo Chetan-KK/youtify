@@ -30,20 +30,45 @@ class UserProfileScreen extends StatefulWidget {
 }
 
 class _UserProfileScreenState extends State<UserProfileScreen> {
+  bool _updatingName = false;
+
   Future<void> _editName(String currentName) async {
     final saved = await showAppTextInputSheet(
       context,
       title: 'Edit display name',
       initialValue: currentName,
-      hintText: 'Your name',
+      hintText: 'Letters (a-z, A-Z), . and - only',
     );
-    if (saved == null || saved.length < 2) return;
+    if (saved == null) return;
+    if (saved.length < 2 || saved.length > 60) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Display name must be 2 to 60 characters.'),
+        ),
+      );
+      return;
+    }
+    if (!RegExp(r'^[a-zA-Z.-]+$').hasMatch(saved)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Display name can only use a-z, A-Z, . and - (no spaces).',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _updatingName = true);
     try {
       await AuthService.instance.updateName(saved);
     } on AuthException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _updatingName = false);
     }
   }
 
@@ -239,16 +264,27 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      user?.name ?? 'Guest listener',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.w900,
-                                        color: Colors.white,
+                                    if (_updatingName)
+                                      const Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: 4,
+                                        ),
+                                        child: SkeletonBox(
+                                          width: 160,
+                                          height: 24,
+                                        ),
+                                      )
+                                    else
+                                      Text(
+                                        user?.name ?? 'Guest listener',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.w900,
+                                          color: Colors.white,
+                                        ),
                                       ),
-                                    ),
                                     const SizedBox(height: 6),
                                     Text.rich(
                                       TextSpan(

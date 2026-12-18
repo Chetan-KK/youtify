@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -68,21 +69,82 @@ class SearchTab extends StatefulWidget {
 class _SearchTabState extends State<SearchTab> {
   final FocusNode _focusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _searchBarKey = GlobalKey();
   bool _focused = false;
+  bool _showAllSearchHistory = false;
+  Timer? _suggestDebounce;
+  List<String> _suggestions = const [];
+  final Map<String, List<String>> _suggestCache = {};
+  String _draftText = '';
 
   @override
   void initState() {
     super.initState();
+    _draftText = widget.controller.text.trim();
     _focusNode.addListener(_handleFocusChange);
+    widget.controller.addListener(_handleTextChange);
   }
 
   @override
   void dispose() {
+    _suggestDebounce?.cancel();
+    widget.controller.removeListener(_handleTextChange);
     _scrollController.dispose();
     _focusNode
       ..removeListener(_handleFocusChange)
       ..dispose();
     super.dispose();
+  }
+
+  void _handleTextChange() {
+    final next = widget.controller.text.trim();
+    if (next == _draftText) return;
+    _draftText = next;
+    _suggestDebounce?.cancel();
+    if (next.length < 2 || next.startsWith('http')) {
+      if (_suggestions.isNotEmpty) {
+        setState(() => _suggestions = const []);
+      }
+      return;
+    }
+    final key = next.toLowerCase();
+    final cached = _suggestCache[key];
+    if (cached != null) {
+      setState(() => _suggestions = cached);
+      return;
+    }
+    _suggestDebounce = Timer(
+      const Duration(milliseconds: 280),
+      () => _fetchSuggestions(next),
+    );
+  }
+
+  Future<void> _fetchSuggestions(String q) async {
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) return;
+    try {
+      final uri = Uri.parse('$base/youtube/suggest')
+          .replace(queryParameters: {'q': q});
+      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      if (!mounted || _draftText != q || response.statusCode != 200) return;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final items = (data['suggestions'] as List? ?? [])
+          .map((e) => e.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+      _suggestCache[q.toLowerCase()] = items;
+      setState(() => _suggestions = items);
+    } catch (_) {}
+  }
+
+  void _submitSuggestion(String suggestion) {
+    widget.controller.text = suggestion;
+    widget.controller.selection = TextSelection.collapsed(
+      offset: suggestion.length,
+    );
+    _focusNode.unfocus();
+    setState(() => _suggestions = const []);
+    widget.onSearch(suggestion);
   }
 
   void _handleFocusChange() {
@@ -115,7 +177,7 @@ class _SearchTabState extends State<SearchTab> {
     );
   }
 
-  List<Widget> _buildSearchResultSlivers() {
+  List<Widget> _buildSearchResultSlivers(double bottomSpace) {
     final playlistCards = <SearchPlaylistCard>[];
     for (final pl in widget.communityPlaylists.take(2)) {
       playlistCards.add(
@@ -176,7 +238,9 @@ class _SearchTabState extends State<SearchTab> {
         SliverPadding(
           padding: EdgeInsets.only(
             top: 6,
-            bottom: (playlistCards.isEmpty && remainingSongs.isEmpty) ? 240 : 4,
+            bottom: (playlistCards.isEmpty && remainingSongs.isEmpty)
+                ? bottomSpace
+                : 4,
           ),
           sliver: _buildSongSliver(firstSongs, 0),
         ),
@@ -187,7 +251,7 @@ class _SearchTabState extends State<SearchTab> {
               14,
               firstSongs.isNotEmpty ? 12 : 8,
               14,
-              remainingSongs.isEmpty ? 240 : 12,
+              remainingSongs.isEmpty ? bottomSpace : 12,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -245,7 +309,7 @@ class _SearchTabState extends State<SearchTab> {
         ),
       if (remainingSongs.isNotEmpty)
         SliverPadding(
-          padding: const EdgeInsets.only(bottom: 240),
+          padding: EdgeInsets.only(bottom: bottomSpace),
           sliver: _buildSongSliver(remainingSongs, 5),
         ),
     ];
@@ -267,25 +331,116 @@ class _SearchTabState extends State<SearchTab> {
 
   void _exitSearch() {
     _focusNode.unfocus();
+    setState(() => _showAllSearchHistory = false);
     widget.controller.clear();
     widget.onSearch('');
   }
 
   @override
-  Widget build(BuildContext context) => CustomScrollView(
-    controller: _scrollController,
-    slivers: [
-      SliverToBoxAdapter(
-        child: AnimatedSize(
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: AnimatedOpacity(
-            opacity: _isSearchActive ? 0 : 1,
-            duration: const Duration(milliseconds: 180),
-            child: _isSearchActive
-                ? const SizedBox(width: double.infinity, height: 0)
-                : Padding(
+  Widget build(BuildContext context) {
+    final bottomSpace = _focused ? 12.0 : 240.0;
+    final searchBar = KeyedSubtree(
+      key: _searchBarKey,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          _isSearchActive ? 8 : 16,
+          _isSearchActive ? 12 : 0,
+          16,
+          8,
+        ),
+        child: Row(
+          children: [
+            if (_isSearchActive)
+              IconButton(
+                onPressed: _exitSearch,
+                icon: const Icon(Icons.arrow_back, color: Colors.white),
+              ),
+            Expanded(
+              child: Container(
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: TextField(
+                  focusNode: _focusNode,
+                  controller: widget.controller,
+                  onSubmitted: widget.onSearch,
+                  textAlignVertical: TextAlignVertical.center,
+                  style: const TextStyle(
+                    color: spotifyBlack,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'What do you want to listen to?',
+                    hintStyle: const TextStyle(
+                      color: Color(0xff535353),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: spotifyBlack,
+                    ),
+                    suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: widget.controller,
+                      builder: (context, value, _) {
+                        if (value.text.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              onPressed: () {
+                                widget.controller.clear();
+                                widget.onSearch('');
+                              },
+                              icon: const Icon(
+                                Icons.close,
+                                color: spotifyBlack,
+                                size: 20,
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () {
+                                _focusNode.unfocus();
+                                widget.onSearch(widget.controller.text);
+                              },
+                              icon: const Icon(
+                                Icons.arrow_forward,
+                                color: spotifyBlack,
+                                size: 20,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Column(
+      children: [
+        if (_isSearchActive) searchBar,
+        Expanded(
+          child: CustomScrollView(
+            controller: _scrollController,
+            slivers: [
+              if (!_isSearchActive) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 24, 16, 18),
                     child: Row(
                       children: [
@@ -326,100 +481,9 @@ class _SearchTabState extends State<SearchTab> {
                       ],
                     ),
                   ),
-          ),
-        ),
-      ),
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            _isSearchActive ? 8 : 16,
-            _isSearchActive ? 12 : 0,
-            16,
-            8,
-          ),
-          child: Row(
-            children: [
-              if (_isSearchActive)
-                IconButton(
-                  onPressed: _exitSearch,
-                  icon: const Icon(Icons.arrow_back, color: Colors.white),
                 ),
-              Expanded(
-                child: Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: TextField(
-                    focusNode: _focusNode,
-                    controller: widget.controller,
-                    onSubmitted: widget.onSearch,
-                    textAlignVertical: TextAlignVertical.center,
-                    style: const TextStyle(
-                      color: spotifyBlack,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'What do you want to listen to?',
-                      hintStyle: const TextStyle(
-                        color: Color(0xff535353),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                      ),
-                      prefixIcon: const Icon(
-                        Icons.search,
-                        color: spotifyBlack,
-                      ),
-                      suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: widget.controller,
-                        builder: (context, value, _) {
-                          if (value.text.isEmpty) {
-                            return const SizedBox.shrink();
-                          }
-                          return Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                onPressed: () {
-                                  widget.controller.clear();
-                                  widget.onSearch('');
-                                },
-                                icon: const Icon(
-                                  Icons.close,
-                                  color: spotifyBlack,
-                                  size: 20,
-                                ),
-                              ),
-                              IconButton(
-                                onPressed: () {
-                                  _focusNode.unfocus();
-                                  widget.onSearch(widget.controller.text);
-                                },
-                                icon: const Icon(
-                                  Icons.arrow_forward,
-                                  color: spotifyBlack,
-                                  size: 20,
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+                SliverToBoxAdapter(child: searchBar),
+              ],
       if (widget.error != null)
         SliverToBoxAdapter(
           child: Padding(
@@ -430,13 +494,53 @@ class _SearchTabState extends State<SearchTab> {
             ),
           ),
         ),
-      if (widget.loading && widget.query.isNotEmpty)
+      if (_focused &&
+          _draftText.length >= 2 &&
+          _suggestions.isNotEmpty &&
+          (widget.query.isEmpty || _draftText != widget.query))
+        SliverPadding(
+          padding: EdgeInsets.only(bottom: bottomSpace),
+          sliver: SliverList.builder(
+            itemCount: _suggestions.length,
+            itemBuilder: (context, i) {
+              final s = _suggestions[i];
+              return ListTile(
+                leading: const Icon(Icons.search, color: spotifyMuted, size: 20),
+                title: Text(
+                  s,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                trailing: IconButton(
+                  icon: const Icon(
+                    Icons.north_west,
+                    color: spotifyMuted,
+                    size: 18,
+                  ),
+                  onPressed: () {
+                    widget.controller.text = s;
+                    widget.controller.selection = TextSelection.collapsed(
+                      offset: s.length,
+                    );
+                  },
+                ),
+                onTap: () => _submitSuggestion(s),
+              );
+            },
+          ),
+        )
+      else if (widget.loading && widget.query.isNotEmpty)
         SliverList.builder(
           itemCount: 8,
           itemBuilder: (_, _) => const TrackSkeletonRow(),
         )
       else if (widget.query.isNotEmpty) ...[
-        ..._buildSearchResultSlivers(),
+        ..._buildSearchResultSlivers(bottomSpace),
       ] else if (_isSearchActive)
         AnimatedBuilder(
           animation: Listenable.merge([
@@ -444,8 +548,9 @@ class _SearchTabState extends State<SearchTab> {
             PlayerService.instance,
           ]),
           builder: (context, _) {
+            final queries = RecentSearchesService.instance.queries;
             final recents = RecentSearchesService.instance.items;
-            if (recents.isEmpty) {
+            if (queries.isEmpty && recents.isEmpty) {
               return const SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(20, 32, 20, 20),
@@ -468,39 +573,146 @@ class _SearchTabState extends State<SearchTab> {
                 ),
               );
             }
+            final visibleQueries = _showAllSearchHistory
+                ? queries
+                : queries.take(5).toList();
             return SliverMainAxisGroup(
               slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 14, 12, 6),
-                    child: Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Recents',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
+                if (queries.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 12, 12, 2),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Recent searches',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: RecentSearchesService.instance.clear,
-                          child: const Text(
-                            'Clear',
-                            style: TextStyle(
-                              color: spotifyMuted,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                          TextButton(
+                            onPressed:
+                                RecentSearchesService.instance.clearQueries,
+                            child: const Text(
+                              'Clear',
+                              style: TextStyle(
+                                color: spotifyMuted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.only(bottom: 240),
+                  SliverList.builder(
+                    itemCount: visibleQueries.length,
+                    itemBuilder: (context, i) {
+                      final q = visibleQueries[i];
+                      return ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.fromLTRB(18, 0, 8, 0),
+                        leading: const Icon(
+                          Icons.history,
+                          color: spotifyMuted,
+                          size: 20,
+                        ),
+                        title: Text(
+                          q,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                        trailing: IconButton(
+                          onPressed: () =>
+                              RecentSearchesService.instance.removeQuery(q),
+                          icon: const Icon(
+                            Icons.close,
+                            color: spotifyMuted,
+                            size: 18,
+                          ),
+                        ),
+                        onTap: () => _submitSuggestion(q),
+                      );
+                    },
+                  ),
+                  if (queries.length > 5 && !_showAllSearchHistory)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          18,
+                          4,
+                          18,
+                          recents.isEmpty ? bottomSpace : 8,
+                        ),
+                        child: Center(
+                          child: OutlinedButton(
+                            onPressed: () =>
+                                setState(() => _showAllSearchHistory = true),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white24),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
+                              minimumSize: Size.zero,
+                              shape: const StadiumBorder(),
+                            ),
+                            child: const Text(
+                              'See more',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (recents.isEmpty)
+                    SliverToBoxAdapter(child: SizedBox(height: bottomSpace)),
+                ],
+                if (recents.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 14, 12, 6),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Recents',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: RecentSearchesService.instance.clear,
+                            child: const Text(
+                              'Clear',
+                              style: TextStyle(
+                                color: spotifyMuted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: EdgeInsets.only(bottom: bottomSpace),
                   sliver: SliverList.builder(
                     itemCount: recents.length,
                     itemBuilder: (context, i) {
@@ -584,6 +796,7 @@ class _SearchTabState extends State<SearchTab> {
                     },
                   ),
                 ),
+                ],
               ],
             );
           },
@@ -679,7 +892,11 @@ class _SearchTabState extends State<SearchTab> {
         ),
       ],
     ],
-  );
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class PlaylistSearchResultsScreen extends StatefulWidget {

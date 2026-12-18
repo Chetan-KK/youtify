@@ -418,8 +418,15 @@ class _SignupProfileScreenState extends State<SignupProfileScreen> {
   Future<void> _createAccount() async {
     final name = _nameController.text.trim();
     final password = _passwordController.text;
-    if (name.length < 2) {
-      setState(() => _error = 'Enter a display name (at least 2 characters).');
+    if (name.length < 2 || name.length > 60) {
+      setState(() => _error = 'Display name must be 2 to 60 characters.');
+      return;
+    }
+    if (!RegExp(r'^[a-zA-Z.-]+$').hasMatch(name)) {
+      setState(
+        () => _error =
+            'Display name can only use a-z, A-Z, . and - (no spaces).',
+      );
       return;
     }
     if (password.length < 8) {
@@ -466,8 +473,8 @@ class _SignupProfileScreenState extends State<SignupProfileScreen> {
           SpotifyTextField(
             label: "What's your name?",
             controller: _nameController,
-            hint: 'Your display name',
-            helper: 'This appears on your Youtify profile.',
+            hint: 'e.g. chetan-kk',
+            helper: 'Unique name using a-z, A-Z, . and - only.',
             textInputAction: TextInputAction.next,
             autofocus: true,
           ),

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/media_models.dart';
 import 'auth_service.dart';
 import 'favorites_service.dart';
+import 'room_service.dart';
 
 class PlayerService extends ChangeNotifier {
   PlayerService._();
@@ -792,6 +793,16 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> togglePlayPause() async {
+    if (RoomService.instance.inRoom && !RoomService.instance.isOwner) {
+      if (_isPlaying) {
+        RoomService.instance.setListenerPaused(true);
+        await setPlaying(false);
+      } else {
+        await RoomService.instance.resumeListenerAtRoomPosition();
+      }
+      return;
+    }
+
     if (_needsRestoreLoad && _currentVideo != null) {
       _needsRestoreLoad = false;
       final resumeAt = _position;
@@ -809,6 +820,17 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> setPlaying(bool playing) async {
+    if (RoomService.instance.inRoom &&
+        !RoomService.instance.isOwner &&
+        !RoomService.instance.isApplyingRemote) {
+      if (!playing) {
+        RoomService.instance.setListenerPaused(true);
+      } else {
+        await RoomService.instance.resumeListenerAtRoomPosition();
+        return;
+      }
+    }
+
     if (_needsRestoreLoad && _currentVideo != null && playing) {
       await togglePlayPause();
       return;

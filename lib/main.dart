@@ -197,6 +197,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
       return;
     }
     if (search.isEmpty) return;
+    RecentSearchesService.instance.addQuery(search);
     final base = AuthService.instance.apiBaseUrl;
     if (base.isEmpty) {
       setState(() => videos = demoVideos);

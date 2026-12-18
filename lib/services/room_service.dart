@@ -105,6 +105,7 @@ class RoomService extends ChangeNotifier {
   Timer? _listenerSyncTimer;
   Timer? _sseReconnectTimer;
   bool _applyingRemote = false;
+  bool _listenerPaused = false;
   bool _suppressOwnerListener = false;
   bool? _lastOwnerPlaying;
   String? _lastOwnerVideoId;
@@ -115,6 +116,8 @@ class RoomService extends ChangeNotifier {
   bool get inRoom => _room != null;
   bool get isOwner =>
       _room != null && AuthService.instance.currentUser?.id == _room!.ownerId;
+  bool get isListenerPaused => _listenerPaused;
+  bool get isApplyingRemote => _applyingRemote;
   String? get endedMessage => _endedMessage;
 
   String? consumeEndedMessage() {
@@ -225,6 +228,7 @@ class RoomService extends ChangeNotifier {
     _room = joined;
     _memberId = (data['memberId'] as String?) ?? clientId;
     _endedMessage = null;
+    _listenerPaused = false;
     notifyListeners();
 
     _applyRemoteState(joined, forceSeek: true);
@@ -253,6 +257,7 @@ class RoomService extends ChangeNotifier {
     final wasOwner = isOwner;
     _room = null;
     _memberId = null;
+    _listenerPaused = false;
     notifyListeners();
 
     if (active == null) return;
@@ -389,6 +394,7 @@ class RoomService extends ChangeNotifier {
     _endedMessage = reason;
     _room = null;
     _memberId = null;
+    _listenerPaused = false;
     _ownerHeartbeat?.cancel();
     _listenerSyncTimer?.cancel();
     _sseReconnectTimer?.cancel();
@@ -789,6 +795,20 @@ class RoomService extends ChangeNotifier {
     }
   }
 
+  void setListenerPaused(bool paused) {
+    if (_listenerPaused == paused) return;
+    _listenerPaused = paused;
+    notifyListeners();
+  }
+
+  Future<void> resumeListenerAtRoomPosition() async {
+    final active = _room;
+    if (active == null || isOwner) return;
+    _listenerPaused = false;
+    notifyListeners();
+    _applyRemoteState(active, forceSeek: true);
+  }
+
   void _applyRemoteState(RoomState next, {bool forceSeek = false}) {
     if (_applyingRemote) return;
     final target = next.currentTrack;
@@ -797,6 +817,16 @@ class RoomService extends ChangeNotifier {
 
     try {
       final player = PlayerService.instance;
+      if (_listenerPaused) {
+        if (player.currentVideo?.id == target.id) {
+          player.updateQueueOrder(next.queue, currentIndex: next.currentIndex);
+        }
+        if (player.isPlaying) {
+          player.setPlaying(false);
+        }
+        return;
+      }
+
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final elapsedMs = next.isPlaying
           ? (nowMs - next.updatedAt).clamp(0, 120000)
@@ -810,7 +840,7 @@ class RoomService extends ChangeNotifier {
           queueTitle: 'Room ${next.code}',
         );
         Future.delayed(const Duration(milliseconds: 900), () {
-          if (_room?.code != next.code) return;
+          if (_room?.code != next.code || _listenerPaused) return;
           if (expectedPos.inMilliseconds > 1500) {
             player.seekTo(expectedPos);
           }
