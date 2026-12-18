@@ -133,7 +133,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
   Future<void> _handleSharedText(String? raw) async {
     if (!mounted || raw == null || raw.trim().isEmpty) return;
     final match = RegExp(
-      r'(https?://(?:open\.spotify\.com/(?:intl-[a-z-]+/)?(?:playlist|album)/[A-Za-z0-9]+|spotify\.link/[A-Za-z0-9]+|spotify\.app\.link/[A-Za-z0-9]+|spoti\.fi/[A-Za-z0-9]+)[^\s]*|spotify:(?:playlist|album):[A-Za-z0-9]+)',
+      r'(https?://(?:open\.spotify\.com/(?:intl-[a-z-]+/)?(?:playlist|album|artist)/[A-Za-z0-9]+|spotify\.link/[A-Za-z0-9]+|spotify\.app\.link/[A-Za-z0-9]+|spoti\.fi/[A-Za-z0-9]+)[^\s]*|spotify:(?:playlist|album|artist):[A-Za-z0-9]+)',
       caseSensitive: false,
     ).firstMatch(raw);
     if (match == null) return;

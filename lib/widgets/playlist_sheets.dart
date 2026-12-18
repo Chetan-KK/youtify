@@ -878,13 +878,13 @@ class _ImportSpotifyPlaylistSheetState
           ),
           const SizedBox(height: 18),
           const Text(
-            'Import Spotify Playlist',
+            'Import from Spotify',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 6),
           const Text(
-            'Paste a public Spotify playlist link. We will match the nearest songs on YouTube into a new private playlist.',
+            'Paste a public Spotify playlist, album, or artist link. We will match the nearest songs on YouTube into a new private playlist.',
             textAlign: TextAlign.center,
             style: TextStyle(color: spotifyMuted, fontSize: 12.5),
           ),
