@@ -50,6 +50,7 @@ class RoomState {
     required this.updatedAt,
     required this.maxMembers,
     required this.members,
+    this.isShared = false,
   });
 
   final String code;
@@ -63,6 +64,7 @@ class RoomState {
   final int updatedAt;
   final int maxMembers;
   final List<RoomMember> members;
+  final bool isShared;
 
   Video? get currentTrack => (currentIndex >= 0 && currentIndex < queue.length)
       ? queue[currentIndex]
@@ -88,6 +90,7 @@ class RoomState {
         .whereType<Map<String, dynamic>>()
         .map(RoomMember.fromJson)
         .toList(),
+    isShared: json['isShared'] == true,
   );
 }
 
@@ -117,6 +120,19 @@ class RoomService extends ChangeNotifier {
   bool get inRoom => _room != null;
   bool get isOwner =>
       _room != null && AuthService.instance.currentUser?.id == _room!.ownerId;
+  String? get currentMemberId =>
+      AuthService.instance.currentUser?.id ?? _memberId;
+  bool get canAddToQueue =>
+      _room != null && (isOwner || _room!.isShared);
+  bool canModifyTrack(Video track, int index) {
+    final active = _room;
+    if (active == null) return false;
+    if (index == active.currentIndex) return false;
+    if (isOwner) return true;
+    if (!active.isShared) return false;
+    final me = currentMemberId;
+    return me != null && track.addedById == me;
+  }
   bool get isListenerPaused => _listenerPaused;
   bool get isApplyingRemote => _applyingRemote;
   String? get endedMessage => _endedMessage;
@@ -129,8 +145,9 @@ class RoomService extends ChangeNotifier {
 
   Future<RoomState> createRoom({
     required String title,
-    required List<Video> tracks,
+    List<Video> tracks = const [],
     int initialIndex = 0,
+    bool isShared = false,
   }) async {
     if (!AuthService.instance.isAuthenticated ||
         AuthService.instance.token == null) {
@@ -140,7 +157,7 @@ class RoomService extends ChangeNotifier {
     if (base.isEmpty) {
       throw const RoomException('Server URL is not configured.');
     }
-    if (tracks.isEmpty) {
+    if (tracks.isEmpty && !isShared) {
       throw const RoomException('At least one song is required.');
     }
 
@@ -157,6 +174,7 @@ class RoomService extends ChangeNotifier {
             'title': title,
             'tracks': tracks.take(100).map((t) => t.toJson()).toList(),
             'initialIndex': initialIndex,
+            'isShared': isShared,
             'ownerName': AuthService.instance.currentUser?.name ?? 'Host',
             'ownerAvatarUrl': AuthService.instance.currentUser?.avatarUrl,
           }),
@@ -552,7 +570,7 @@ class RoomService extends ChangeNotifier {
     });
   }
 
-  Future<void> ownerAddTrack(Video track) async {
+  Future<void> toggleSharedMode(bool isShared) async {
     final active = _room;
     final token = AuthService.instance.token;
     final base = AuthService.instance.apiBaseUrl;
@@ -560,12 +578,44 @@ class RoomService extends ChangeNotifier {
 
     final response = await http
         .post(
-          Uri.parse('$base/rooms/${active.code}/queue/add'),
+          Uri.parse('$base/rooms/${active.code}/settings'),
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $token',
           },
-          body: jsonEncode({'track': track.toJson()}),
+          body: jsonEncode({'isShared': isShared}),
+        )
+        .timeout(const Duration(seconds: 10));
+    final data = _decodeJson(response.body);
+    if (response.statusCode != 200) {
+      throw RoomException(
+        data['error'] as String? ?? 'Could not update room settings.',
+      );
+    }
+    _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    notifyListeners();
+  }
+
+  Future<void> ownerAddTrack(Video track) => addTrack(track);
+
+  Future<void> addTrack(Video track) async {
+    final active = _room;
+    final token = AuthService.instance.token;
+    final base = AuthService.instance.apiBaseUrl;
+    if (active == null || !canAddToQueue || base.isEmpty) return;
+    final hadEmptyQueue = active.queue.isEmpty;
+
+    final response = await http
+        .post(
+          Uri.parse('$base/rooms/${active.code}/queue/add'),
+          headers: {
+            'Content-Type': 'application/json',
+            if (token != null) 'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'track': track.toJson(),
+            if (_memberId != null) 'memberId': _memberId,
+          }),
         )
         .timeout(const Duration(seconds: 10));
     final data = _decodeJson(response.body);
@@ -573,27 +623,52 @@ class RoomService extends ChangeNotifier {
       throw RoomException(data['error'] as String? ?? 'Could not add song.');
     }
     _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
-    PlayerService.instance.updateQueueOrder(
-      _room!.queue,
-      currentIndex: _room!.currentIndex,
-    );
+    final current = _room!.currentTrack;
+    if (isOwner && hadEmptyQueue && current != null) {
+      _suppressOwnerListener = true;
+      try {
+        PlayerService.instance.playTrack(
+          current,
+          queue: _room!.queue,
+          queueTitle: 'Room ${_room!.code}',
+        );
+        _lastOwnerVideoId = current.id;
+        _lastOwnerPlaying = true;
+        _lastOwnerPosMs = 0;
+        _lastOwnerPosAt = DateTime.now();
+      } finally {
+        _suppressOwnerListener = false;
+      }
+    } else if (PlayerService.instance.currentVideo?.id == current?.id) {
+      PlayerService.instance.updateQueueOrder(
+        _room!.queue,
+        currentIndex: _room!.currentIndex,
+      );
+    }
     notifyListeners();
   }
 
-  Future<void> ownerRemoveTrack(int index) async {
+  Future<void> ownerRemoveTrack(int index) => removeTrack(index);
+
+  Future<void> removeTrack(int index) async {
     final active = _room;
     final token = AuthService.instance.token;
     final base = AuthService.instance.apiBaseUrl;
-    if (active == null || !isOwner || token == null || base.isEmpty) return;
+    if (active == null || base.isEmpty) return;
+    if (index < 0 || index >= active.queue.length) return;
+    if (!canModifyTrack(active.queue[index], index)) return;
 
     final response = await http
         .post(
           Uri.parse('$base/rooms/${active.code}/queue/remove'),
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
+            if (token != null) 'Authorization': 'Bearer $token',
           },
-          body: jsonEncode({'index': index}),
+          body: jsonEncode({
+            'index': index,
+            if (_memberId != null) 'memberId': _memberId,
+          }),
         )
         .timeout(const Duration(seconds: 10));
     final data = _decodeJson(response.body);
@@ -601,18 +676,23 @@ class RoomService extends ChangeNotifier {
       throw RoomException(data['error'] as String? ?? 'Could not remove song.');
     }
     _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
-    PlayerService.instance.updateQueueOrder(
-      _room!.queue,
-      currentIndex: _room!.currentIndex,
-    );
+    if (PlayerService.instance.currentVideo?.id == _room!.currentTrack?.id) {
+      PlayerService.instance.updateQueueOrder(
+        _room!.queue,
+        currentIndex: _room!.currentIndex,
+      );
+    }
     notifyListeners();
   }
 
-  Future<void> ownerReorderTrack(int oldIndex, int newIndex) async {
+  Future<void> ownerReorderTrack(int oldIndex, int newIndex) =>
+      reorderTrack(oldIndex, newIndex);
+
+  Future<void> reorderTrack(int oldIndex, int newIndex) async {
     final active = _room;
     final token = AuthService.instance.token;
     final base = AuthService.instance.apiBaseUrl;
-    if (active == null || !isOwner || token == null || base.isEmpty) return;
+    if (active == null || base.isEmpty) return;
     if (oldIndex < 0 ||
         oldIndex >= active.queue.length ||
         newIndex < 0 ||
@@ -620,6 +700,7 @@ class RoomService extends ChangeNotifier {
       return;
     }
     if (oldIndex == newIndex) return;
+    if (!canModifyTrack(active.queue[oldIndex], oldIndex)) return;
 
     final updatedQueue = List<Video>.from(active.queue);
     final currentId = active.currentTrack?.id;
@@ -641,11 +722,14 @@ class RoomService extends ChangeNotifier {
       updatedAt: active.updatedAt,
       maxMembers: active.maxMembers,
       members: active.members,
+      isShared: active.isShared,
     );
-    PlayerService.instance.updateQueueOrder(
-      updatedQueue,
-      currentIndex: _room!.currentIndex,
-    );
+    if (PlayerService.instance.currentVideo?.id == _room!.currentTrack?.id) {
+      PlayerService.instance.updateQueueOrder(
+        updatedQueue,
+        currentIndex: _room!.currentIndex,
+      );
+    }
     notifyListeners();
 
     final response = await http
@@ -653,9 +737,13 @@ class RoomService extends ChangeNotifier {
           Uri.parse('$base/rooms/${active.code}/queue/reorder'),
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
+            if (token != null) 'Authorization': 'Bearer $token',
           },
-          body: jsonEncode({'oldIndex': oldIndex, 'newIndex': newIndex}),
+          body: jsonEncode({
+            'oldIndex': oldIndex,
+            'newIndex': newIndex,
+            if (_memberId != null) 'memberId': _memberId,
+          }),
         )
         .timeout(const Duration(seconds: 10));
     final data = _decodeJson(response.body);
@@ -848,12 +936,39 @@ class RoomService extends ChangeNotifier {
     }
 
     if (eventName == 'state' && decoded.isNotEmpty) {
+      final prev = _room;
       final next = RoomState.fromJson(decoded);
       final forceSeek = decoded['forceSeek'] == true;
       _room = next;
       notifyListeners();
       if (!isOwner) {
         _applyRemoteState(next, forceSeek: forceSeek);
+      } else {
+        final current = next.currentTrack;
+        if (prev?.queue.isEmpty == true &&
+            current != null &&
+            PlayerService.instance.currentVideo?.id != current.id) {
+          _suppressOwnerListener = true;
+          try {
+            PlayerService.instance.playTrack(
+              current,
+              queue: next.queue,
+              queueTitle: 'Room ${next.code}',
+            );
+            _lastOwnerVideoId = current.id;
+            _lastOwnerPlaying = next.isPlaying;
+            _lastOwnerPosMs = next.positionMs;
+            _lastOwnerPosAt = DateTime.now();
+          } finally {
+            _suppressOwnerListener = false;
+          }
+        } else if (next.queue.isNotEmpty &&
+            PlayerService.instance.currentVideo?.id == current?.id) {
+          PlayerService.instance.updateQueueOrder(
+            next.queue,
+            currentIndex: next.currentIndex,
+          );
+        }
       }
     }
   }

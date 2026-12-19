@@ -535,11 +535,41 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.queue_music),
-              title: const Text('Add to queue'),
-              onTap: () {
-                PlayerService.instance.addToQueue(video);
+              title: Text(
+                RoomService.instance.canAddToQueue
+                    ? 'Add to room queue'
+                    : 'Add to queue',
+              ),
+              onTap: () async {
                 Navigator.pop(context);
-                ScaffoldMessenger.of(this.context)
+                final messenger = ScaffoldMessenger.of(this.context);
+                if (RoomService.instance.canAddToQueue) {
+                  try {
+                    await RoomService.instance.addTrack(video);
+                    messenger
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text('Added "${video.title}" to room queue'),
+                        ),
+                      );
+                  } on RoomException catch (e) {
+                    messenger
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(SnackBar(content: Text(e.message)));
+                  } catch (_) {
+                    messenger
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        const SnackBar(
+                          content: Text('Could not add song to room queue.'),
+                        ),
+                      );
+                  }
+                  return;
+                }
+                PlayerService.instance.addToQueue(video);
+                messenger
                   ..hideCurrentSnackBar()
                   ..showSnackBar(
                     SnackBar(content: Text('Added "${video.title}" to queue')),
@@ -667,7 +697,20 @@ class _PlayerQueueSheetState extends State<_PlayerQueueSheet> {
                       index > player.currentIndex &&
                       index <= player.currentIndex + player.manualQueueCount;
                   return SwipeToQueueTile(
-                    onQueue: () => player.addToQueue(item),
+                    onQueue: () async {
+                      if (RoomService.instance.canAddToQueue) {
+                        try {
+                          await RoomService.instance.addTrack(item);
+                        } on RoomException catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(SnackBar(content: Text(e.message)));
+                        }
+                        return;
+                      }
+                      player.addToQueue(item);
+                    },
                     onRemove: isCurrent
                         ? null
                         : () => player.removeFromQueue(index),

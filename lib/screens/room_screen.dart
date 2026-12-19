@@ -584,6 +584,97 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
     );
   }
 
+  Future<void> _openRoomSettingsSheet(RoomState room) async {
+    var shared = room.isShared;
+    var updating = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: const Color(0xff1e1e1e),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xff4a4a4a),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const Text(
+                  'Room settings',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeThumbColor: spotifyGreen,
+                  title: const Text(
+                    'Shared Room Queue',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Anyone in this room can add songs and manage their own tracks. Only the host controls playback.',
+                    style: TextStyle(color: spotifyMuted, fontSize: 12.5),
+                  ),
+                  secondary: updating
+                      ? const SpotifyLoader(size: 18, strokeWidth: 2)
+                      : Icon(
+                          Icons.group_add_rounded,
+                          color: shared ? spotifyGreen : spotifyMuted,
+                        ),
+                  value: shared,
+                  onChanged: updating
+                      ? null
+                      : (next) async {
+                          setSheetState(() {
+                            shared = next;
+                            updating = true;
+                          });
+                          try {
+                            await RoomService.instance.toggleSharedMode(next);
+                          } on RoomException catch (e) {
+                            setSheetState(() => shared = !next);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(SnackBar(content: Text(e.message)));
+                          } catch (_) {
+                            setSheetState(() => shared = !next);
+                          } finally {
+                            if (sheetCtx.mounted) {
+                              setSheetState(() => updating = false);
+                            }
+                          }
+                        },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _confirmLeaveOrEnd(bool isOwner) async {
     final confirmed = await showAppConfirmSheet(
       context,
@@ -721,6 +812,30 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                             ],
                           ),
                         ),
+                        if (isOwner) ...[
+                          InkWell(
+                            onTap: () => _openRoomSettingsSheet(room),
+                            borderRadius: BorderRadius.circular(18),
+                            child: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: room.isShared
+                                    ? spotifyGreen.withValues(alpha: 0.18)
+                                    : const Color(0xff2c2c2c),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.settings_outlined,
+                                size: 19,
+                                color: room.isShared
+                                    ? spotifyGreen
+                                    : Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         TextButton(
                           onPressed: () => _confirmLeaveOrEnd(isOwner),
                           style: TextButton.styleFrom(
@@ -773,6 +888,10 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                 child: Text(
                                   isBufferingOrLoading
                                       ? 'Loading song...'
+                                      : room.queue.isEmpty
+                                      ? 'Shared queue • No songs yet'
+                                      : room.isShared
+                                      ? 'Shared • Playing ${room.title}'
                                       : 'Playing ${room.title}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -789,7 +908,14 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                         ],
                       ),
                     ),
-                    if (isOwner)
+                    if (room.queue.isNotEmpty &&
+                        (isOwner ||
+                            (room.isShared &&
+                                room.queue.any(
+                                  (t) =>
+                                      t.addedById ==
+                                      RoomService.instance.currentMemberId,
+                                ))))
                       TextButton(
                         onPressed: () => setState(() => _editing = !_editing),
                         style: TextButton.styleFrom(
@@ -818,7 +944,60 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                 ),
               ),
               Expanded(
-                child: isOwner
+                child: room.queue.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 32),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.queue_music_rounded,
+                                size: 48,
+                                color: spotifyMuted,
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Start playing songs or add to queue',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Anyone in this shared room can add songs and manage their own picks.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: spotifyMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              ElevatedButton.icon(
+                                onPressed: _openAddSongSheet,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: spotifyGreen,
+                                  foregroundColor: spotifyBlack,
+                                  shape: const StadiumBorder(),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 10,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.add, size: 18),
+                                label: const Text(
+                                  'Add songs',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : (isOwner || room.isShared)
                     ? ReorderableListView.builder(
                         scrollController: _queueScrollController,
                         itemExtent: _queueItemExtent,
@@ -826,7 +1005,7 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                         itemCount: room.queue.length,
                         onReorderItem: (oldIndex, newIndex) async {
                           try {
-                            await RoomService.instance.ownerReorderTrack(
+                            await RoomService.instance.reorderTrack(
                               oldIndex,
                               newIndex,
                             );
@@ -842,6 +1021,15 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                         itemBuilder: (context, i) {
                           final track = room.queue[i];
                           final isCurrent = i == room.currentIndex;
+                          final canModify = RoomService.instance.canModifyTrack(
+                            track,
+                            i,
+                          );
+                          final subtitleText =
+                              room.isShared &&
+                                  (track.addedByName?.isNotEmpty ?? false)
+                              ? '${track.artist} • Added by ${track.addedByName}'
+                              : track.artist;
                           return Material(
                             key: ValueKey('room_track_${track.id}_$i'),
                             color: Colors.transparent,
@@ -850,7 +1038,9 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                 horizontal: 18,
                                 vertical: 2,
                               ),
-                              onTap: () => RoomService.instance.ownerPlayAt(i),
+                              onTap: isOwner
+                                  ? () => RoomService.instance.ownerPlayAt(i)
+                                  : null,
                               leading: ClipRRect(
                                 borderRadius: BorderRadius.circular(4),
                                 child: SizedBox(
@@ -875,7 +1065,7 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                 ),
                               ),
                               subtitle: Text(
-                                track.artist,
+                                subtitleText,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -886,7 +1076,9 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (_editing && room.queue.length > 1)
+                                  if (_editing &&
+                                      canModify &&
+                                      room.queue.length > 1)
                                     IconButton(
                                       icon: const Icon(
                                         Icons.remove_circle_outline,
@@ -896,7 +1088,7 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                       onPressed: () async {
                                         try {
                                           await RoomService.instance
-                                              .ownerRemoveTrack(i);
+                                              .removeTrack(i);
                                         } on RoomException catch (e) {
                                           if (!context.mounted) return;
                                           ScaffoldMessenger.of(context)
@@ -910,34 +1102,41 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                       },
                                     )
                                   else if (isCurrent)
-                                    InkWell(
-                                      onTap: RoomService
-                                          .instance
-                                          .ownerTogglePlayPause,
-                                      customBorder: const CircleBorder(),
-                                      child: Container(
-                                        width: 34,
-                                        height: 34,
-                                        decoration: const BoxDecoration(
-                                          color: Colors.white,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        alignment: Alignment.center,
-                                        child: isBufferingOrLoading
-                                            ? const SpotifyButtonLoader(
-                                                size: 16,
-                                                strokeWidth: 2,
-                                              )
-                                            : Icon(
-                                                player.isPlaying
-                                                    ? Icons.pause_rounded
-                                                    : Icons.play_arrow_rounded,
-                                                color: spotifyBlack,
-                                                size: 20,
+                                    isOwner
+                                        ? InkWell(
+                                            onTap: RoomService
+                                                .instance
+                                                .ownerTogglePlayPause,
+                                            customBorder: const CircleBorder(),
+                                            child: Container(
+                                              width: 34,
+                                              height: 34,
+                                              decoration: const BoxDecoration(
+                                                color: Colors.white,
+                                                shape: BoxShape.circle,
                                               ),
-                                      ),
-                                    ),
-                                  if (!isCurrent || _editing)
+                                              alignment: Alignment.center,
+                                              child: isBufferingOrLoading
+                                                  ? const SpotifyButtonLoader(
+                                                      size: 16,
+                                                      strokeWidth: 2,
+                                                    )
+                                                  : Icon(
+                                                      player.isPlaying
+                                                          ? Icons.pause_rounded
+                                                          : Icons
+                                                                .play_arrow_rounded,
+                                                      color: spotifyBlack,
+                                                      size: 20,
+                                                    ),
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.graphic_eq,
+                                            color: spotifyGreen,
+                                            size: 20,
+                                          ),
+                                  if (canModify)
                                     ReorderableDragStartListener(
                                       index: i,
                                       child: const Padding(
@@ -1033,6 +1232,22 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                         ),
                       ),
                       const SizedBox(width: 10),
+                      Expanded(
+                        child: _RoomBottomTile(
+                          icon: Icons.add_circle_outline,
+                          label: 'Add songs',
+                          active: false,
+                          onTap: _openAddSongSheet,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (room.isShared)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                  child: Row(
+                    children: [
                       Expanded(
                         child: _RoomBottomTile(
                           icon: Icons.add_circle_outline,

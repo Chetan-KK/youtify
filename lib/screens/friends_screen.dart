@@ -6,6 +6,7 @@ import '../services/room_service.dart';
 import '../widgets/media_tiles.dart';
 import '../widgets/spotify_ui.dart';
 import 'auth_screens.dart';
+import 'room_screen.dart';
 
 class FriendsScreen extends StatefulWidget {
   const FriendsScreen({super.key});
@@ -20,6 +21,40 @@ class _FriendsScreenState extends State<FriendsScreen> {
   final Set<String> _invitingFriendIds = {};
   final Set<String> _invitedFriendIds = {};
   String? _lastRoomCode;
+  bool _startingSharedRoom = false;
+
+  Future<void> _startSharedRoom() async {
+    if (_startingSharedRoom) return;
+    if (RoomService.instance.inRoom) {
+      await showRoomSheet(context);
+      return;
+    }
+    setState(() => _startingSharedRoom = true);
+    try {
+      final userName = AuthService.instance.currentUser?.name ?? 'My';
+      await RoomService.instance.createRoom(
+        title: "$userName's Shared Room",
+        tracks: const [],
+        isShared: true,
+      );
+      if (!mounted) return;
+      await showRoomSheet(context);
+    } on RoomException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Could not start shared room.')),
+        );
+    } finally {
+      if (mounted) setState(() => _startingSharedRoom = false);
+    }
+  }
 
   Future<void> _inviteFriend(FriendUser friend) async {
     if (_invitingFriendIds.contains(friend.id) ||
@@ -207,26 +242,69 @@ class _FriendsScreenState extends State<FriendsScreen> {
                   icon: const Icon(Icons.person_add_alt_1_rounded),
                 ),
               ],
-              bottom: TabBar(
-                indicatorColor: spotifyGreen,
-                labelColor: Colors.white,
-                unselectedLabelColor: spotifyMuted,
-                labelStyle: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13.5,
-                ),
-                tabs: [
-                  Tab(text: 'Friends (${friends.length})'),
-                  Tab(
-                    text: incoming.isNotEmpty
-                        ? 'Requests (${incoming.length})'
-                        : 'Requests',
-                  ),
-                ],
-              ),
             ),
-            body: TabBarView(
+            body: Column(
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _startingSharedRoom ? null : _startSharedRoom,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: spotifyGreen,
+                        disabledBackgroundColor: spotifyGreen.withValues(
+                          alpha: 0.7,
+                        ),
+                        foregroundColor: spotifyBlack,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 13,
+                          horizontal: 18,
+                        ),
+                        shape: const StadiumBorder(),
+                      ),
+                      icon: _startingSharedRoom
+                          ? const SpotifyButtonLoader(size: 18, strokeWidth: 2.2)
+                          : Icon(
+                              RoomService.instance.inRoom
+                                  ? Icons.headphones_rounded
+                                  : Icons.group_add_rounded,
+                              size: 20,
+                            ),
+                      label: Text(
+                        _startingSharedRoom
+                            ? 'Starting Shared Room...'
+                            : RoomService.instance.inRoom
+                            ? 'Open Active Room'
+                            : 'Start Shared Room',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                TabBar(
+                  indicatorColor: spotifyGreen,
+                  labelColor: Colors.white,
+                  unselectedLabelColor: spotifyMuted,
+                  labelStyle: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
+                  tabs: [
+                    Tab(text: 'Friends (${friends.length})'),
+                    Tab(
+                      text: incoming.isNotEmpty
+                          ? 'Requests (${incoming.length})'
+                          : 'Requests',
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: TabBarView(
+                    children: [
                 RefreshIndicator(
                   color: spotifyGreen,
                   onRefresh: service.load,
@@ -605,6 +683,9 @@ class _FriendsScreenState extends State<FriendsScreen> {
                             ],
                           ],
                         ),
+                ),
+              ],
+            ),
                 ),
               ],
             ),

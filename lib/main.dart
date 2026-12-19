@@ -626,15 +626,45 @@ class _YoutifyShellState extends State<YoutifyShell>
                 ),
                 ListTile(
                   leading: const Icon(Icons.queue_music),
-                  title: const Text('Add to queue'),
-                  onTap: () {
-                    PlayerService.instance.addToQueue(video);
-                    if (RoomService.instance.inRoom &&
-                        RoomService.instance.isOwner) {
-                      RoomService.instance.ownerAddTrack(video);
-                    }
+                  title: Text(
+                    RoomService.instance.canAddToQueue
+                        ? 'Add to room queue'
+                        : 'Add to queue',
+                  ),
+                  onTap: () async {
                     Navigator.pop(context);
-                    ScaffoldMessenger.of(this.context)
+                    final messenger = ScaffoldMessenger.of(this.context);
+                    if (RoomService.instance.canAddToQueue) {
+                      try {
+                        await RoomService.instance.addTrack(video);
+                        messenger
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Added "${video.title}" to room queue',
+                              ),
+                            ),
+                          );
+                      } on RoomException catch (e) {
+                        messenger
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(SnackBar(content: Text(e.message)));
+                      } catch (_) {
+                        messenger
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Could not add song to room queue.',
+                              ),
+                            ),
+                          );
+                      }
+                      return;
+                    }
+                    PlayerService.instance.addToQueue(video);
+                    messenger
                       ..hideCurrentSnackBar()
                       ..showSnackBar(
                         SnackBar(

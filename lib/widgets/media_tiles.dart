@@ -776,12 +776,36 @@ class TrackRow extends StatelessWidget {
       }
 
       return SwipeToQueueTile(
-        onQueue: () {
-          PlayerService.instance.addToQueue(video);
-          if (RoomService.instance.inRoom && RoomService.instance.isOwner) {
-            RoomService.instance.ownerAddTrack(video);
+        onQueue: () async {
+          final messenger = ScaffoldMessenger.of(context);
+          if (RoomService.instance.canAddToQueue) {
+            try {
+              await RoomService.instance.addTrack(video);
+              messenger
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(
+                    content: Text('Added "${video.title}" to room queue'),
+                    duration: const Duration(seconds: 2),
+                  ),
+                );
+            } on RoomException catch (e) {
+              messenger
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(content: Text(e.message)));
+            } catch (_) {
+              messenger
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  const SnackBar(
+                    content: Text('Could not add song to room queue.'),
+                  ),
+                );
+            }
+            return;
           }
-          ScaffoldMessenger.of(context)
+          PlayerService.instance.addToQueue(video);
+          messenger
             ..hideCurrentSnackBar()
             ..showSnackBar(
               SnackBar(
