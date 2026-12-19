@@ -1406,9 +1406,12 @@ class _RoomAddSongSheetState extends State<_RoomAddSongSheet> {
               ),
               const SizedBox(height: 10),
               if (_loading)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: SpotifyLoader(size: 28),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: 5,
+                    itemBuilder: (_, _) => const TrackSkeletonRow(),
+                  ),
                 )
               else if (_error != null)
                 Padding(
