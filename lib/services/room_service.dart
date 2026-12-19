@@ -256,9 +256,7 @@ class RoomService extends ChangeNotifier {
         .timeout(const Duration(seconds: 10));
     final data = _decodeJson(response.body);
     if (response.statusCode != 200) {
-      throw RoomException(
-        data['error'] as String? ?? 'Could not send invite.',
-      );
+      throw RoomException(data['error'] as String? ?? 'Could not send invite.');
     }
   }
 
@@ -413,7 +411,7 @@ class RoomService extends ChangeNotifier {
     });
   }
 
-  void _handleRoomEnded(String reason) {
+  void _handleRoomEnded(String reason, {bool stopPlayback = true}) {
     if (_room == null && _endedMessage != null) return;
     _detachOwnerListener();
     _endedMessage = reason;
@@ -426,15 +424,21 @@ class RoomService extends ChangeNotifier {
     _seekDebounce?.cancel();
     _sseSub?.cancel();
     _sseClient?.close();
-    PlayerService.instance.stop();
+    if (stopPlayback) {
+      PlayerService.instance.stop();
+    }
     notifyListeners();
   }
 
+  int _ownerPollTick = 0;
+
   void _startOwnerHeartbeat() {
     _ownerHeartbeat?.cancel();
-    _ownerHeartbeat = Timer.periodic(const Duration(seconds: 4), (_) {
+    _ownerPollTick = 0;
+    _ownerHeartbeat = Timer.periodic(const Duration(seconds: 4), (_) async {
       final active = _room;
       if (active == null || !isOwner) return;
+      _ownerPollTick += 1;
       final player = PlayerService.instance;
       final currentId = player.currentVideo?.id;
       final idx = currentId != null
@@ -445,11 +449,31 @@ class RoomService extends ChangeNotifier {
               player.isPlaying != active.isPlaying ||
               (player.position.inMilliseconds - active.positionMs).abs() >
                   3500)) {
-        _pushOwnerState(
+        await _pushOwnerState(
           currentIndex: idx,
           isPlaying: player.isPlaying,
           positionMs: player.position.inMilliseconds,
         );
+      } else if (_ownerPollTick % 5 == 0) {
+        final base = AuthService.instance.apiBaseUrl;
+        if (base.isEmpty) return;
+        try {
+          final res = await http
+              .get(Uri.parse('$base/rooms/${active.code}'))
+              .timeout(const Duration(seconds: 6));
+          if (res.statusCode == 404 && _room?.code == active.code) {
+            _handleRoomEnded(
+              'Something went wrong. The room has ended.',
+              stopPlayback: false,
+            );
+          } else if (res.statusCode == 200 && _room?.code == active.code) {
+            final data = _decodeJson(res.body);
+            if (data['room'] is Map<String, dynamic>) {
+              _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+              notifyListeners();
+            }
+          }
+        } catch (_) {}
       }
     });
   }
@@ -735,6 +759,13 @@ class RoomService extends ChangeNotifier {
             }),
           )
           .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 404 && _room?.code == active.code) {
+        _handleRoomEnded(
+          'Something went wrong. The room has ended.',
+          stopPlayback: false,
+        );
+        return;
+      }
       if (response.statusCode == 200) {
         final data = _decodeJson(response.body);
         if (data['room'] is Map<String, dynamic>) {
