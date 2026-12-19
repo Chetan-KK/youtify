@@ -231,7 +231,7 @@ class RoomService extends ChangeNotifier {
           Uri.parse('$base/rooms/$code/join'),
           headers: {
             'Content-Type': 'application/json',
-            if (token != null) 'Authorization': 'Bearer $token',
+            'Authorization': 'Bearer $token',
           },
           body: jsonEncode({
             'clientId': clientId,
@@ -610,7 +610,7 @@ class RoomService extends ChangeNotifier {
           Uri.parse('$base/rooms/${active.code}/queue/add'),
           headers: {
             'Content-Type': 'application/json',
-            if (token != null) 'Authorization': 'Bearer $token',
+            'Authorization': 'Bearer $token',
           },
           body: jsonEncode({
             'track': track.toJson(),
@@ -663,7 +663,7 @@ class RoomService extends ChangeNotifier {
           Uri.parse('$base/rooms/${active.code}/queue/remove'),
           headers: {
             'Content-Type': 'application/json',
-            if (token != null) 'Authorization': 'Bearer $token',
+            'Authorization': 'Bearer $token',
           },
           body: jsonEncode({
             'index': index,
@@ -692,7 +692,7 @@ class RoomService extends ChangeNotifier {
     final active = _room;
     final token = AuthService.instance.token;
     final base = AuthService.instance.apiBaseUrl;
-    if (active == null || base.isEmpty) return;
+    if (active == null || !isOwner || token == null || base.isEmpty) return;
     if (oldIndex < 0 ||
         oldIndex >= active.queue.length ||
         newIndex < 0 ||
@@ -700,7 +700,6 @@ class RoomService extends ChangeNotifier {
       return;
     }
     if (oldIndex == newIndex) return;
-    if (!canModifyTrack(active.queue[oldIndex], oldIndex)) return;
 
     final updatedQueue = List<Video>.from(active.queue);
     final currentId = active.currentTrack?.id;
@@ -737,7 +736,7 @@ class RoomService extends ChangeNotifier {
           Uri.parse('$base/rooms/${active.code}/queue/reorder'),
           headers: {
             'Content-Type': 'application/json',
-            if (token != null) 'Authorization': 'Bearer $token',
+            'Authorization': 'Bearer $token',
           },
           body: jsonEncode({
             'oldIndex': oldIndex,

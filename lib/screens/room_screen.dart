@@ -1136,7 +1136,7 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                             color: spotifyGreen,
                                             size: 20,
                                           ),
-                                  if (canModify)
+                                  if (isOwner)
                                     ReorderableDragStartListener(
                                       index: i,
                                       child: const Padding(
