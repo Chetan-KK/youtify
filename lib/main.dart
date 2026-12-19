@@ -78,7 +78,8 @@ class YoutifyShell extends StatefulWidget {
   State<YoutifyShell> createState() => _YoutifyShellState();
 }
 
-class _YoutifyShellState extends State<YoutifyShell> {
+class _YoutifyShellState extends State<YoutifyShell>
+    with WidgetsBindingObserver {
   final _navKeys = List.generate(3, (_) => GlobalKey<NavigatorState>());
   final _tabBackGuard = _TabBackGuard();
   late final _tabNavObservers = List.generate(
@@ -107,6 +108,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _checkForAppUpdate();
     RoomService.instance.addListener(_onGlobalRoomChange);
     _shareChannel.setMethodCallHandler(_handleShareMethod);
@@ -114,11 +116,29 @@ class _YoutifyShellState extends State<YoutifyShell> {
     PushNotificationService.instance.init(onRoomInvite: _handleRoomInvite);
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached && RoomService.instance.inRoom) {
+      RoomService.instance.leaveRoom();
+    }
+  }
+
   Future<void> _handleRoomInvite(
     RoomInvitePayload invite, {
     required bool openedFromTap,
   }) async {
     if (!mounted) return;
+    if (RoomService.instance.room?.code == invite.roomCode) {
+      if (openedFromTap) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('You are already in this room.')),
+          );
+        showRoomSheet(context);
+      }
+      return;
+    }
     if (openedFromTap) {
       await _joinInvitedRoom(invite.roomCode);
       return;
@@ -141,8 +161,18 @@ class _YoutifyShellState extends State<YoutifyShell> {
   }
 
   Future<void> _joinInvitedRoom(String code) async {
+    final normalized = code.trim().toUpperCase();
+    if (RoomService.instance.room?.code == normalized) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('You are already in this room.')),
+        );
+      showRoomSheet(context);
+      return;
+    }
     try {
-      await RoomService.instance.joinRoom(code);
+      await RoomService.instance.joinRoom(normalized);
       if (!mounted) return;
       showRoomSheet(context);
     } catch (e) {
@@ -613,26 +643,11 @@ class _YoutifyShellState extends State<YoutifyShell> {
                       );
                   },
                 ),
-                ListTile(
-                  enabled: AuthService.instance.isAuthenticated,
-                  leading: const Icon(Icons.meeting_room_outlined),
-                  title: const Text('Start in a room'),
-                  subtitle: !AuthService.instance.isAuthenticated
-                      ? const Text(
-                          'Log in to start a room',
-                          style: TextStyle(color: muted, fontSize: 12),
-                        )
-                      : null,
-                  onTap: !AuthService.instance.isAuthenticated
-                      ? null
-                      : () {
-                          Navigator.pop(context);
-                          startListeningRoom(
-                            this.context,
-                            title: video.title,
-                            tracks: [video],
-                          );
-                        },
+                StartInRoomTile(
+                  title: video.title,
+                  tracks: [video],
+                  hostContext: this.context,
+                  onBeforeStart: () => Navigator.pop(context),
                 ),
                 ListTile(
                   leading: const Icon(Icons.ios_share),
@@ -696,6 +711,7 @@ class _YoutifyShellState extends State<YoutifyShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     RoomService.instance.removeListener(_onGlobalRoomChange);
     searchController.dispose();
     _tabBackGuard.dispose();

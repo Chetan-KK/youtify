@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/auth_user.dart';
+import 'room_service.dart';
 
 class AuthException implements Exception {
   const AuthException(this.message, {this.statusCode});
@@ -304,6 +305,24 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    if (RoomService.instance.inRoom) {
+      await RoomService.instance.leaveRoom();
+    }
+    final activeToken = _token;
+    if (activeToken != null && _baseUrl.isNotEmpty) {
+      try {
+        await http
+            .post(
+              Uri.parse('$_baseUrl/auth/fcm-token'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $activeToken',
+              },
+              body: jsonEncode({'token': null}),
+            )
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {}
+    }
     _token = null;
     _currentUser = null;
     notifyListeners();

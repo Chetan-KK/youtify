@@ -194,6 +194,9 @@ class RoomService extends ChangeNotifier {
     if (code.length != 7) {
       throw const RoomException('Enter a valid 7-character room ID.');
     }
+    if (_room?.code == code) {
+      throw const RoomException('You are already in this room.');
+    }
     final base = AuthService.instance.apiBaseUrl;
     if (base.isEmpty) {
       throw const RoomException('Server URL is not configured.');
@@ -390,8 +393,11 @@ class RoomService extends ChangeNotifier {
       final base = AuthService.instance.apiBaseUrl;
       if (base.isEmpty) return;
       try {
+        final uri = Uri.parse('$base/rooms/$code').replace(
+          queryParameters: _memberId != null ? {'memberId': _memberId} : null,
+        );
         final response = await http
-            .get(Uri.parse('$base/rooms/$code'))
+            .get(uri)
             .timeout(const Duration(seconds: 5));
         if (response.statusCode == 404) {
           _handleRoomEnded('The host ended the room.');

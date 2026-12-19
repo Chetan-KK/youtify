@@ -12,6 +12,78 @@ import '../services/room_service.dart';
 import '../widgets/media_tiles.dart';
 import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
+import 'auth_screens.dart';
+
+class StartInRoomTile extends StatelessWidget {
+  const StartInRoomTile({
+    super.key,
+    required this.title,
+    required this.tracks,
+    required this.hostContext,
+    this.onBeforeStart,
+    this.emptySubtitle,
+    this.isLoading = false,
+  });
+
+  final String title;
+  final List<Video> tracks;
+  final BuildContext hostContext;
+  final VoidCallback? onBeforeStart;
+  final String? emptySubtitle;
+  final bool isLoading;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: Listenable.merge([AuthService.instance, RoomService.instance]),
+      builder: (context, _) {
+        final inRoom = RoomService.instance.inRoom;
+        final isAuthed = AuthService.instance.isAuthenticated;
+        final hasTracks = tracks.isNotEmpty;
+        final loadingTracks = isLoading && !hasTracks;
+        final enabled = !inRoom && (!isAuthed || hasTracks);
+        String? subtitleText;
+        if (inRoom) {
+          subtitleText = 'Already in a room';
+        } else if (!isAuthed) {
+          subtitleText = 'Log in to start a room';
+        } else if (loadingTracks) {
+          subtitleText = 'Loading songs...';
+        } else if (!hasTracks) {
+          subtitleText = emptySubtitle;
+        }
+        return ListTile(
+          enabled: enabled,
+          leading: const Icon(Icons.meeting_room_outlined),
+          title: const Text('Start in a room'),
+          subtitle: subtitleText != null
+              ? Text(
+                  subtitleText,
+                  style: const TextStyle(color: spotifyMuted, fontSize: 12),
+                )
+              : null,
+          trailing: !inRoom && isAuthed && loadingTracks
+              ? const SpotifyLoader(size: 16, strokeWidth: 2)
+              : null,
+          onTap: enabled
+              ? () {
+                  onBeforeStart?.call();
+                  if (!isAuthed) {
+                    Navigator.of(hostContext, rootNavigator: true).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AccountAccessScreen(),
+                      ),
+                    );
+                    return;
+                  }
+                  startListeningRoom(hostContext, title: title, tracks: tracks);
+                }
+              : null,
+        );
+      },
+    );
+  }
+}
 
 Future<void> startListeningRoom(
   BuildContext context, {
@@ -49,18 +121,13 @@ Future<void> showInviteRoomSheet(BuildContext context, RoomState room) async {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
     ),
-    builder: (ctx) => _RoomInviteSheet(
-      roomCode: room.code,
-      parentContext: context,
-    ),
+    builder: (ctx) =>
+        _RoomInviteSheet(roomCode: room.code, parentContext: context),
   );
 }
 
 class _RoomInviteSheet extends StatefulWidget {
-  const _RoomInviteSheet({
-    required this.roomCode,
-    required this.parentContext,
-  });
+  const _RoomInviteSheet({required this.roomCode, required this.parentContext});
 
   final String roomCode;
   final BuildContext parentContext;
@@ -417,7 +484,10 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
             Text(
               _error!,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.orangeAccent, fontSize: 12.5),
+              style: const TextStyle(
+                color: Colors.orangeAccent,
+                fontSize: 12.5,
+              ),
             ),
           ],
           const SizedBox(height: 20),
@@ -473,10 +543,9 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
   bool _editing = false;
   bool _handledEnded = false;
   late final ScrollController _queueScrollController = ScrollController(
-    initialScrollOffset:
-        (RoomService.instance.room?.currentIndex ?? 0) > 0
-            ? (RoomService.instance.room!.currentIndex * _queueItemExtent)
-            : 0.0,
+    initialScrollOffset: (RoomService.instance.room?.currentIndex ?? 0) > 0
+        ? (RoomService.instance.room!.currentIndex * _queueItemExtent)
+        : 0.0,
   );
 
   @override
@@ -607,16 +676,21 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                   child: Tooltip(
                                     message: room.members[i].name,
                                     child: ProfileAvatar(
-                                      avatarUrl: room.members[i].avatarUrl ??
+                                      avatarUrl:
+                                          room.members[i].avatarUrl ??
                                           (room.members[i].id ==
                                                   AuthService
-                                                      .instance.currentUser?.id
-                                              ? AuthService.instance.currentUser
-                                                  ?.avatarUrl
+                                                      .instance
+                                                      .currentUser
+                                                      ?.id
+                                              ? AuthService
+                                                    .instance
+                                                    .currentUser
+                                                    ?.avatarUrl
                                               : null),
                                       initials: room.members[i].name.isNotEmpty
                                           ? room.members[i].name[0]
-                                              .toUpperCase()
+                                                .toUpperCase()
                                           : '?',
                                       radius: 16,
                                       fontSize: 12,
@@ -722,8 +796,9 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                           backgroundColor: _editing
                               ? spotifyGreen.withValues(alpha: 0.2)
                               : const Color(0xff2a2a2a),
-                          foregroundColor:
-                              _editing ? spotifyGreen : Colors.white,
+                          foregroundColor: _editing
+                              ? spotifyGreen
+                              : Colors.white,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 7,
@@ -794,8 +869,9 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
-                                  color:
-                                      isCurrent ? spotifyGreen : Colors.white,
+                                  color: isCurrent
+                                      ? spotifyGreen
+                                      : Colors.white,
                                 ),
                               ),
                               subtitle: Text(
@@ -948,8 +1024,10 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: _RoomBottomTile(
-                          icon: Icons.repeat,
-                          label: 'Repeat',
+                          icon: player.isRepeatOne
+                              ? Icons.repeat_one
+                              : Icons.repeat,
+                          label: player.isRepeatOne ? 'Repeat 1' : 'Repeat',
                           active: player.isRepeat,
                           onTap: player.toggleRepeat,
                         ),
@@ -1049,9 +1127,8 @@ class _RoomAddSongSheetState extends State<_RoomAddSongSheet> {
     });
 
     try {
-      final uri = Uri.parse(
-        '$base/youtube/search',
-      ).replace(queryParameters: {'q': q});
+      final uri = Uri.parse('$base/youtube/search')
+          .replace(queryParameters: {'q': q});
       final response = await http.get(uri).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
         throw Exception('Search failed (${response.statusCode}).');

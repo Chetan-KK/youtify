@@ -346,29 +346,12 @@ class _CollectionScreenState extends State<CollectionScreen> {
                           );
                         },
                 ),
-                ListTile(
-                  enabled:
-                      AuthService.instance.isAuthenticated &&
-                      _videos.isNotEmpty,
-                  leading: const Icon(Icons.meeting_room_outlined),
-                  title: const Text('Start in a room'),
-                  subtitle: !AuthService.instance.isAuthenticated
-                      ? const Text(
-                          'Log in to start a room',
-                          style: TextStyle(color: spotifyMuted, fontSize: 12),
-                        )
-                      : null,
-                  onTap:
-                      !AuthService.instance.isAuthenticated || _videos.isEmpty
-                      ? null
-                      : () {
-                          Navigator.pop(ctx);
-                          startListeningRoom(
-                            context,
-                            title: _title,
-                            tracks: _videos,
-                          );
-                        },
+                StartInRoomTile(
+                  title: _title,
+                  tracks: _videos,
+                  hostContext: context,
+                  isLoading: _initialLoading,
+                  onBeforeStart: () => Navigator.pop(ctx),
                 ),
                 if (showLike)
                   AnimatedBuilder(

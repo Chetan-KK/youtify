@@ -1155,33 +1155,12 @@ Future<void> showPlaylistSettingsSheet(
                 ),
               ),
               const Divider(color: Color(0xff333333)),
-              ListTile(
-                enabled: AuthService.instance.isAuthenticated &&
-                    current.tracks.isNotEmpty,
-                leading: const Icon(Icons.meeting_room_outlined),
-                title: const Text('Start in a room'),
-                subtitle: !AuthService.instance.isAuthenticated
-                    ? const Text(
-                        'Log in to start a room',
-                        style: TextStyle(color: spotifyMuted, fontSize: 12),
-                      )
-                    : current.tracks.isEmpty
-                    ? const Text(
-                        'Add at least one song first',
-                        style: TextStyle(color: spotifyMuted, fontSize: 12),
-                      )
-                    : null,
-                onTap: !AuthService.instance.isAuthenticated ||
-                        current.tracks.isEmpty
-                    ? null
-                    : () {
-                        Navigator.pop(ctx);
-                        startListeningRoom(
-                          context,
-                          title: current.name,
-                          tracks: current.tracks,
-                        );
-                      },
+              StartInRoomTile(
+                title: current.name,
+                tracks: current.tracks,
+                hostContext: context,
+                emptySubtitle: 'Add at least one song first',
+                onBeforeStart: () => Navigator.pop(ctx),
               ),
               ListTile(
                 leading: const Icon(Icons.edit_outlined),

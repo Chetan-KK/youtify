@@ -12,6 +12,8 @@ import 'auth_service.dart';
 import 'favorites_service.dart';
 import 'room_service.dart';
 
+enum RepeatMode { off, all, one }
+
 class PlayerService extends ChangeNotifier {
   PlayerService._();
   static final instance = PlayerService._();
@@ -43,7 +45,7 @@ class PlayerService extends ChangeNotifier {
   bool _desiredPlaying = false;
   bool _isBuffering = false;
   bool _isShuffle = false;
-  bool _isRepeat = false;
+  RepeatMode _repeatMode = RepeatMode.off;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   int? _errorCode;
@@ -110,15 +112,18 @@ class PlayerService extends ChangeNotifier {
               _duration == Duration.zero &&
               _errorCode == null));
   bool get isShuffle => _isShuffle;
-  bool get isRepeat => _isRepeat;
+  RepeatMode get repeatMode => _repeatMode;
+  bool get isRepeat => _repeatMode != RepeatMode.off;
+  bool get isRepeatOne => _repeatMode == RepeatMode.one;
   Duration get position => _position;
   Duration get duration => _duration;
   int? get errorCode => _errorCode;
 
   bool get inPlaylist => _queue.length > 1 && _currentIndex >= 0;
   bool get hasQueue => _queue.isNotEmpty && _currentIndex >= 0;
-  bool get canPrevious => inPlaylist && _currentIndex > 0;
-  bool get canNext => inPlaylist && _currentIndex < _queue.length - 1;
+  bool get canPrevious => inPlaylist && (_currentIndex > 0 || isRepeat);
+  bool get canNext =>
+      inPlaylist && (_currentIndex < _queue.length - 1 || isRepeat);
 
   double get progress {
     if (_duration.inMilliseconds <= 0) return 0;
@@ -447,7 +452,7 @@ class PlayerService extends ChangeNotifier {
       if (validEnd) {
         if (_lastEndedGeneration == gen) return;
         _lastEndedGeneration = gen;
-        if (_isRepeat && _currentVideo != null) {
+        if (_repeatMode == RepeatMode.one && _currentVideo != null) {
           await seekTo(Duration.zero);
           await _evalWebJs(
             "var p=document.getElementById('movie_player');if(p&&p.playVideo)p.playVideo();else{var v=document.querySelector('video');if(v)v.play();}",
@@ -533,7 +538,7 @@ class PlayerService extends ChangeNotifier {
       }
 
       if (state.processingState == ja.ProcessingState.completed) {
-        if (_isRepeat && _currentVideo != null) {
+        if (_repeatMode == RepeatMode.one && _currentVideo != null) {
           _position = Duration.zero;
           _desiredPlaying = true;
           _isPlaying = true;
@@ -783,7 +788,13 @@ class PlayerService extends ChangeNotifier {
   void next() {
     if (RoomService.instance.inRoom && !RoomService.instance.isOwner) return;
     if (!canNext) return;
-    _currentIndex++;
+    if (_currentIndex < _queue.length - 1) {
+      _currentIndex++;
+    } else if (isRepeat) {
+      _currentIndex = 0;
+    } else {
+      return;
+    }
     if (_manualQueueCount > 0) {
       _manualQueueCount--;
     }
@@ -798,7 +809,13 @@ class PlayerService extends ChangeNotifier {
   void previous() {
     if (RoomService.instance.inRoom && !RoomService.instance.isOwner) return;
     if (!canPrevious) return;
-    _currentIndex--;
+    if (_currentIndex > 0) {
+      _currentIndex--;
+    } else if (isRepeat) {
+      _currentIndex = _queue.length - 1;
+    } else {
+      return;
+    }
     final target = _queue[_currentIndex];
     if (target.hasBackgroundAudio) {
       _playNativeAudio(target);
@@ -950,9 +967,15 @@ class PlayerService extends ChangeNotifier {
   }
 
   void toggleRepeat() {
-    _isRepeat = !_isRepeat;
+    _repeatMode = switch (_repeatMode) {
+      RepeatMode.off => RepeatMode.all,
+      RepeatMode.all => RepeatMode.one,
+      RepeatMode.one => RepeatMode.off,
+    };
     if (_usingNativeAudio && _audioPlayer != null) {
-      _audioPlayer!.setLoopMode(_isRepeat ? ja.LoopMode.one : ja.LoopMode.off);
+      _audioPlayer!.setLoopMode(
+        _repeatMode == RepeatMode.one ? ja.LoopMode.one : ja.LoopMode.off,
+      );
     }
     notifyListeners();
   }

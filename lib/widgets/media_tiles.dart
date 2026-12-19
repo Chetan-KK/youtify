@@ -801,9 +801,11 @@ class SwipeToQueueTile extends StatefulWidget {
     super.key,
     required this.onQueue,
     required this.child,
+    this.onRemove,
   });
 
   final VoidCallback onQueue;
+  final VoidCallback? onRemove;
   final Widget child;
 
   @override
@@ -852,14 +854,22 @@ class _SwipeToQueueTileState extends State<SwipeToQueueTile>
       animation: AppSettingsService.instance,
       builder: (context, _) {
         final dir = AppSettingsService.instance.swipeDirection;
+        final hasRemove = widget.onRemove != null;
+        final queueOnRight = dir != SwipeQueueDirection.left;
         final allowRight =
-            dir == SwipeQueueDirection.right || dir == SwipeQueueDirection.both;
+            hasRemove ||
+            dir == SwipeQueueDirection.right ||
+            dir == SwipeQueueDirection.both;
         final allowLeft =
-            dir == SwipeQueueDirection.left || dir == SwipeQueueDirection.both;
+            hasRemove ||
+            dir == SwipeQueueDirection.left ||
+            dir == SwipeQueueDirection.both;
         final minDrag = allowLeft ? -maxDrag : 0.0;
         final maxAllowedDrag = allowRight ? maxDrag : 0.0;
         final reached = _dragX.abs() >= triggerThreshold;
         final swipingRight = _dragX > 0;
+        final isRemoveAction =
+            hasRemove && (queueOnRight ? !swipingRight : swipingRight);
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -884,7 +894,11 @@ class _SwipeToQueueTileState extends State<SwipeToQueueTile>
           },
           onHorizontalDragEnd: (_) {
             if (_dragX.abs() >= triggerThreshold) {
-              widget.onQueue();
+              if (isRemoveAction) {
+                widget.onRemove?.call();
+              } else {
+                widget.onQueue();
+              }
             }
             _animateBack();
           },
@@ -895,7 +909,11 @@ class _SwipeToQueueTileState extends State<SwipeToQueueTile>
               if (_dragX != 0)
                 Positioned.fill(
                   child: Container(
-                    color: reached ? spotifyGreen : const Color(0xff188c44),
+                    color: isRemoveAction
+                        ? (reached
+                              ? Colors.redAccent
+                              : const Color(0xff9e2a2a))
+                        : (reached ? spotifyGreen : const Color(0xff188c44)),
                     alignment: swipingRight
                         ? Alignment.centerLeft
                         : Alignment.centerRight,
@@ -905,16 +923,26 @@ class _SwipeToQueueTileState extends State<SwipeToQueueTile>
                       children: swipingRight
                           ? [
                               Icon(
-                                reached
-                                    ? Icons.playlist_add_check
-                                    : Icons.queue_music,
-                                color: spotifyBlack,
+                                isRemoveAction
+                                    ? Icons.delete_outline
+                                    : (reached
+                                          ? Icons.playlist_add_check
+                                          : Icons.queue_music),
+                                color: isRemoveAction
+                                    ? Colors.white
+                                    : spotifyBlack,
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                reached ? 'Release to queue' : 'Add to queue',
-                                style: const TextStyle(
-                                  color: spotifyBlack,
+                                isRemoveAction
+                                    ? (reached ? 'Release to remove' : 'Remove')
+                                    : (reached
+                                          ? 'Release to queue'
+                                          : 'Add to queue'),
+                                style: TextStyle(
+                                  color: isRemoveAction
+                                      ? Colors.white
+                                      : spotifyBlack,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 12,
                                 ),
@@ -922,19 +950,29 @@ class _SwipeToQueueTileState extends State<SwipeToQueueTile>
                             ]
                           : [
                               Text(
-                                reached ? 'Release to queue' : 'Add to queue',
-                                style: const TextStyle(
-                                  color: spotifyBlack,
+                                isRemoveAction
+                                    ? (reached ? 'Release to remove' : 'Remove')
+                                    : (reached
+                                          ? 'Release to queue'
+                                          : 'Add to queue'),
+                                style: TextStyle(
+                                  color: isRemoveAction
+                                      ? Colors.white
+                                      : spotifyBlack,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 12,
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Icon(
-                                reached
-                                    ? Icons.playlist_add_check
-                                    : Icons.queue_music,
-                                color: spotifyBlack,
+                                isRemoveAction
+                                    ? Icons.delete_outline
+                                    : (reached
+                                          ? Icons.playlist_add_check
+                                          : Icons.queue_music),
+                                color: isRemoveAction
+                                    ? Colors.white
+                                    : spotifyBlack,
                               ),
                             ],
                     ),

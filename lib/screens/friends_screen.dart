@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/friends_service.dart';
+import '../services/room_service.dart';
 import '../widgets/media_tiles.dart';
 import '../widgets/spotify_ui.dart';
 import 'auth_screens.dart';
@@ -16,6 +17,33 @@ class FriendsScreen extends StatefulWidget {
 class _FriendsScreenState extends State<FriendsScreen> {
   final Set<String> _busyAcceptIds = {};
   final Set<String> _busyRemoveIds = {};
+  final Set<String> _invitingFriendIds = {};
+  final Set<String> _invitedFriendIds = {};
+  String? _lastRoomCode;
+
+  Future<void> _inviteFriend(FriendUser friend) async {
+    if (_invitingFriendIds.contains(friend.id) ||
+        _invitedFriendIds.contains(friend.id)) {
+      return;
+    }
+    setState(() => _invitingFriendIds.add(friend.id));
+    try {
+      await RoomService.instance.inviteFriend(friend.id);
+      if (!mounted) return;
+      setState(() => _invitedFriendIds.add(friend.id));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('RoomException: ', '')),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _invitingFriendIds.remove(friend.id));
+    }
+  }
 
   @override
   void initState() {
@@ -94,10 +122,18 @@ class _FriendsScreenState extends State<FriendsScreen> {
       animation: Listenable.merge([
         AuthService.instance,
         FriendsService.instance,
+        RoomService.instance,
       ]),
       builder: (context, _) {
         final isAuthed = AuthService.instance.isAuthenticated;
         final service = FriendsService.instance;
+        final room = RoomService.instance.room;
+        final inOwnRoom =
+            RoomService.instance.inRoom && RoomService.instance.isOwner;
+        if (_lastRoomCode != room?.code) {
+          _lastRoomCode = room?.code;
+          _invitedFriendIds.clear();
+        }
         final friends = service.friends;
         final incoming = service.incomingRequests;
         final outgoing = service.outgoingRequests;
@@ -278,19 +314,85 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                   fontSize: 12,
                                 ),
                               ),
-                              trailing:
-                                  friend.friendshipId != null &&
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (inOwnRoom) ...[
+                                    Builder(
+                                      builder: (context) {
+                                        final alreadyInRoom =
+                                            room?.members.any(
+                                              (m) => m.id == friend.id,
+                                            ) ??
+                                            false;
+                                        final sending = _invitingFriendIds
+                                            .contains(friend.id);
+                                        final invited = _invitedFriendIds
+                                            .contains(friend.id);
+                                        final disabled =
+                                            alreadyInRoom || sending || invited;
+                                        return FilledButton(
+                                          onPressed: disabled
+                                              ? null
+                                              : () => _inviteFriend(friend),
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor:
+                                                (alreadyInRoom || invited)
+                                                ? spotifySurface
+                                                : spotifyGreen,
+                                            disabledBackgroundColor:
+                                                (alreadyInRoom || invited)
+                                                ? spotifySurface
+                                                : spotifyGreen.withValues(
+                                                    alpha: 0.6,
+                                                  ),
+                                            foregroundColor:
+                                                (alreadyInRoom || invited)
+                                                ? spotifyMuted
+                                                : spotifyBlack,
+                                            disabledForegroundColor:
+                                                spotifyMuted,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 6,
+                                            ),
+                                            minimumSize: const Size(70, 32),
+                                            shape: const StadiumBorder(),
+                                          ),
+                                          child: sending
+                                              ? const SpotifyButtonLoader(
+                                                  size: 14,
+                                                  strokeWidth: 2,
+                                                )
+                                              : Text(
+                                                  alreadyInRoom
+                                                      ? 'In room'
+                                                      : invited
+                                                      ? 'Invited'
+                                                      : 'Invite',
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 12,
+                                                  ),
+                                                ),
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  if (friend.friendshipId != null &&
                                       _busyRemoveIds.contains(
                                         friend.friendshipId,
-                                      )
-                                  ? const Padding(
+                                      ))
+                                    const Padding(
                                       padding: EdgeInsets.all(12),
                                       child: SpotifyLoader(
                                         size: 18,
                                         strokeWidth: 2,
                                       ),
                                     )
-                                  : IconButton(
+                                  else
+                                    IconButton(
                                       onPressed: () =>
                                           _confirmRemoveFriend(friend),
                                       tooltip: 'Remove friend',
@@ -300,6 +402,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                         size: 20,
                                       ),
                                     ),
+                                ],
+                              ),
                             );
                           },
                         ),

@@ -103,6 +103,7 @@ class PushNotificationService {
   }
 
   RoomInvitePayload? _parseRoomInvite(Map<String, dynamic> data) {
+    if (AuthService.instance.currentUser == null) return null;
     if (data['type'] != 'room_invite') return null;
     final code = (data['roomCode'] as String?)?.trim().toUpperCase() ?? '';
     if (code.isEmpty) return null;
