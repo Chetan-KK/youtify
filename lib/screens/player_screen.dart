@@ -5,6 +5,7 @@ import '../models/media_models.dart';
 import '../services/artwork_color_service.dart';
 import '../services/favorites_service.dart';
 import '../services/player_service.dart';
+import '../services/room_service.dart';
 import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 
@@ -368,14 +369,35 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               size: 24,
                             ),
                           ),
-                          IconButton(
-                            onPressed: player.canPrevious
-                                ? player.previous
-                                : null,
-                            iconSize: 40,
-                            color: Colors.white,
-                            disabledColor: Colors.white24,
-                            icon: const Icon(Icons.skip_previous),
+                          Builder(
+                            builder: (context) {
+                              final isRoomListener =
+                                  RoomService.instance.inRoom &&
+                                  !RoomService.instance.isOwner;
+                              return IconButton(
+                                onPressed: isRoomListener
+                                    ? () {
+                                        ScaffoldMessenger.of(context)
+                                          ..hideCurrentSnackBar()
+                                          ..showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Only the room host can change songs.',
+                                              ),
+                                            ),
+                                          );
+                                      }
+                                    : (player.canPrevious
+                                          ? player.previous
+                                          : null),
+                                iconSize: 40,
+                                color: isRoomListener
+                                    ? Colors.white24
+                                    : Colors.white,
+                                disabledColor: Colors.white24,
+                                icon: const Icon(Icons.skip_previous),
+                              );
+                            },
                           ),
                           PulseEffect(
                             active: player.isLoading,
@@ -399,12 +421,33 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               ),
                             ),
                           ),
-                          IconButton(
-                            onPressed: player.canNext ? player.next : null,
-                            iconSize: 40,
-                            color: Colors.white,
-                            disabledColor: Colors.white24,
-                            icon: const Icon(Icons.skip_next),
+                          Builder(
+                            builder: (context) {
+                              final isRoomListener =
+                                  RoomService.instance.inRoom &&
+                                  !RoomService.instance.isOwner;
+                              return IconButton(
+                                onPressed: isRoomListener
+                                    ? () {
+                                        ScaffoldMessenger.of(context)
+                                          ..hideCurrentSnackBar()
+                                          ..showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Only the room host can change songs.',
+                                              ),
+                                            ),
+                                          );
+                                      }
+                                    : (player.canNext ? player.next : null),
+                                iconSize: 40,
+                                color: isRoomListener
+                                    ? Colors.white24
+                                    : Colors.white,
+                                disabledColor: Colors.white24,
+                                icon: const Icon(Icons.skip_next),
+                              );
+                            },
                           ),
                           IconButton(
                             onPressed: player.toggleRepeat,

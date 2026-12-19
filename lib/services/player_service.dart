@@ -637,15 +637,28 @@ class PlayerService extends ChangeNotifier {
 
   void updateQueueOrder(List<Video> newQueue, {int? currentIndex}) {
     if (newQueue.isEmpty) return;
-    _queue = List<Video>.from(newQueue);
-    if (currentIndex != null &&
-        currentIndex >= 0 &&
-        currentIndex < _queue.length) {
-      _currentIndex = currentIndex;
-    } else if (_currentVideo != null) {
-      final found = _queue.indexWhere((t) => t.id == _currentVideo!.id);
-      if (found >= 0) _currentIndex = found;
+    final nextIdx = (currentIndex != null &&
+            currentIndex >= 0 &&
+            currentIndex < newQueue.length)
+        ? currentIndex
+        : (_currentVideo != null
+              ? newQueue.indexWhere((t) => t.id == _currentVideo!.id)
+              : _currentIndex);
+    final resolvedIdx = nextIdx >= 0 ? nextIdx : _currentIndex;
+    final sameLength = newQueue.length == _queue.length;
+    var sameOrder = sameLength && resolvedIdx == _currentIndex;
+    if (sameOrder) {
+      for (var i = 0; i < newQueue.length; i++) {
+        if (newQueue[i].id != _queue[i].id) {
+          sameOrder = false;
+          break;
+        }
+      }
     }
+    if (sameOrder) return;
+
+    _queue = List<Video>.from(newQueue);
+    _currentIndex = resolvedIdx;
     notifyListeners();
     _syncNotification();
     _persistState(force: true);
@@ -768,6 +781,7 @@ class PlayerService extends ChangeNotifier {
   }
 
   void next() {
+    if (RoomService.instance.inRoom && !RoomService.instance.isOwner) return;
     if (!canNext) return;
     _currentIndex++;
     if (_manualQueueCount > 0) {
@@ -782,6 +796,7 @@ class PlayerService extends ChangeNotifier {
   }
 
   void previous() {
+    if (RoomService.instance.inRoom && !RoomService.instance.isOwner) return;
     if (!canPrevious) return;
     _currentIndex--;
     final target = _queue[_currentIndex];

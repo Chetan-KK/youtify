@@ -111,6 +111,7 @@ class RoomService extends ChangeNotifier {
   String? _lastOwnerVideoId;
   int _lastOwnerPosMs = 0;
   DateTime _lastOwnerPosAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastRemoteSeekAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   RoomState? get room => _room;
   bool get inRoom => _room != null;
@@ -895,9 +896,12 @@ class RoomService extends ChangeNotifier {
           queue: next.queue,
           queueTitle: 'Room ${next.code}',
         );
-        Future.delayed(const Duration(milliseconds: 900), () {
+        _lastRemoteSeekAt = DateTime.now();
+        Future.delayed(const Duration(milliseconds: 1200), () {
           if (_room?.code != next.code || _listenerPaused) return;
-          if (expectedPos.inMilliseconds > 1500) {
+          if (player.currentVideo?.id != target.id) return;
+          if (expectedPos.inMilliseconds > 2500) {
+            _lastRemoteSeekAt = DateTime.now();
             player.seekTo(expectedPos);
           }
           if (!next.isPlaying) {
@@ -909,9 +913,13 @@ class RoomService extends ChangeNotifier {
         if (player.isPlaying != next.isPlaying) {
           player.setPlaying(next.isPlaying);
         }
+        if (player.isLoading || player.isBuffering) return;
         final driftMs =
             (player.position.inMilliseconds - expectedPos.inMilliseconds).abs();
-        if (forceSeek || driftMs > 2500) {
+        final seekCooldownPassed =
+            DateTime.now().difference(_lastRemoteSeekAt).inSeconds >= 8;
+        if (forceSeek || (driftMs > 5000 && seekCooldownPassed)) {
+          _lastRemoteSeekAt = DateTime.now();
           player.seekTo(expectedPos);
         }
       }
