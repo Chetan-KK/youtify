@@ -3,9 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/auth_user.dart';
 import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
-import '../services/user_playlists_service.dart';
 import '../widgets/media_tiles.dart';
-import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 import 'auth_screens.dart';
 
@@ -16,14 +14,12 @@ class UserProfileScreen extends StatefulWidget {
     required this.recentCount,
     required this.onOpenSettings,
     required this.onOpenTaste,
-    this.bottomMiniPlayer,
   });
 
   final int likedCount;
   final int recentCount;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenTaste;
-  final Widget? bottomMiniPlayer;
 
   @override
   State<UserProfileScreen> createState() => _UserProfileScreenState();
@@ -187,7 +183,6 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     animation: Listenable.merge([
       AuthService.instance,
       FavoritesService.instance,
-      UserPlaylistsService.instance,
     ]),
     builder: (context, _) {
       final auth = AuthService.instance;
@@ -197,11 +192,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       final likedCount = FavoritesService.instance.ids.isNotEmpty
           ? FavoritesService.instance.ids.length
           : widget.likedCount;
-      final userPlaylists = UserPlaylistsService.instance.items;
 
       return Scaffold(
         backgroundColor: spotifyBlack,
-        bottomNavigationBar: widget.bottomMiniPlayer,
         body: CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
@@ -389,80 +382,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                 ),
               ),
             ),
-            if (user != null) ...[
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(18, 12, 18, 8),
-                  child: Text(
-                    'Playlists',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ),
-              if (userPlaylists.isEmpty)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(18, 8, 18, 24),
-                    child: Text(
-                      'No playlists yet.',
-                      style: TextStyle(color: spotifyMuted, fontSize: 13),
-                    ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.only(bottom: 120),
-                  sliver: SliverList.builder(
-                    itemCount: userPlaylists.length,
-                    itemBuilder: (context, i) {
-                      final pl = userPlaylists[i];
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 4,
-                        ),
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: pl.coverUrl != null
-                                ? ProgressiveArtwork(
-                                    url: pl.coverUrl!,
-                                    width: 48,
-                                    height: 48,
-                                    loadHd: false,
-                                  )
-                                : Container(
-                                    color: const Color(0xff282828),
-                                    child: const Icon(
-                                      Icons.queue_music,
-                                      color: spotifyMuted,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                        title: Text(
-                          pl.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        subtitle: Text(
-                          '${pl.isPublic ? 'Public' : 'Private'} · ${pl.tracks.length} ${pl.tracks.length == 1 ? 'song' : 'songs'}',
-                          style: const TextStyle(
-                            color: spotifyMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
+            const SliverToBoxAdapter(child: SizedBox(height: 120)),
           ],
         ),
       );

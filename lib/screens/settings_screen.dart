@@ -4,7 +4,6 @@ import '../services/app_settings_service.dart';
 import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
 import '../services/update_service.dart';
-import '../widgets/app_bottom_bar.dart';
 import '../widgets/spotify_ui.dart';
 import '../widgets/update_dialog.dart';
 import 'profile_screen.dart';
@@ -25,7 +24,6 @@ class SettingsScreen extends StatelessWidget {
         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
       ),
     ),
-    bottomNavigationBar: const MiniPlayer(),
     body: AnimatedBuilder(
       animation: Listenable.merge([
         UpdateService.instance,
@@ -69,7 +67,6 @@ class SettingsScreen extends StatelessWidget {
                         builder: (_) => const TasteSetupScreen(),
                       ),
                     ),
-                    bottomMiniPlayer: const MiniPlayer(),
                   ),
                 ),
               ),

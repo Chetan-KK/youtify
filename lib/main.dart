@@ -875,7 +875,6 @@ class _YoutifyShellState extends State<YoutifyShell>
           AuthService.instance.currentUser?.playedCount ?? recent.length,
       onOpenSettings: _openSettings,
       onOpenTaste: () => _push(const TasteSetupScreen()),
-      bottomMiniPlayer: const MiniPlayer(),
     ),
   );
 }
