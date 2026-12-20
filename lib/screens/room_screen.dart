@@ -14,6 +14,179 @@ import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 import 'auth_screens.dart';
 
+Future<bool> showIncomingRoomInviteSheet(
+  BuildContext context, {
+  required String senderName,
+  required String roomTitle,
+  required String roomCode,
+  required Future<bool> Function() onJoin,
+}) async {
+  var joining = false;
+  final joined = await showModalBottomSheet<bool>(
+    context: context,
+    useRootNavigator: true,
+    backgroundColor: const Color(0xff1e1e1e),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
+    builder: (sheetCtx) => StatefulBuilder(
+      builder: (sheetCtx, setSheetState) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xff4a4a4a),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Row(
+                children: [
+                  ProfileAvatar(
+                    initials: senderName.isNotEmpty
+                        ? senderName[0].toUpperCase()
+                        : '?',
+                    radius: 24,
+                    fontSize: 18,
+                    backgroundColor: spotifyGreen,
+                    foregroundColor: spotifyBlack,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$senderName invited you to a Room',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          roomTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: spotifyMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xff282828),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.headphones_rounded,
+                      size: 16,
+                      color: spotifyGreen,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Room ID: $roomCode',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.1,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: joining
+                          ? null
+                          : () => Navigator.of(sheetCtx).pop(false),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white24),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const Text(
+                        'Not now',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: joining
+                          ? null
+                          : () async {
+                              setSheetState(() => joining = true);
+                              try {
+                                final ok = await onJoin();
+                                if (sheetCtx.mounted) {
+                                  Navigator.of(sheetCtx).pop(ok);
+                                }
+                              } finally {
+                                if (sheetCtx.mounted) {
+                                  setSheetState(() => joining = false);
+                                }
+                              }
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: spotifyGreen,
+                        disabledBackgroundColor: spotifyGreen.withValues(
+                          alpha: 0.7,
+                        ),
+                        foregroundColor: spotifyBlack,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: joining
+                          ? const SpotifyButtonLoader(
+                              size: 18,
+                              strokeWidth: 2.2,
+                            )
+                          : const Text(
+                              'Join room',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  return joined == true;
+}
+
 class StartInRoomTile extends StatelessWidget {
   const StartInRoomTile({
     super.key,
@@ -1025,11 +1198,21 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                             track,
                             i,
                           );
-                          final subtitleText =
-                              room.isShared &&
-                                  (track.addedByName?.isNotEmpty ?? false)
-                              ? '${track.artist} • Added by ${track.addedByName}'
-                              : track.artist;
+                          final adderMember =
+                              room.isShared && track.addedById != null
+                              ? room.members
+                                    .where((m) => m.id == track.addedById)
+                                    .firstOrNull
+                              : null;
+                          final adderName =
+                              adderMember?.name ?? track.addedByName ?? '';
+                          final adderAvatarUrl =
+                              adderMember?.avatarUrl ??
+                              (track.addedById != null &&
+                                      track.addedById ==
+                                          AuthService.instance.currentUser?.id
+                                  ? AuthService.instance.currentUser?.avatarUrl
+                                  : null);
                           return Material(
                             key: ValueKey('room_track_${track.id}_$i'),
                             color: Colors.transparent,
@@ -1064,15 +1247,49 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                                       : Colors.white,
                                 ),
                               ),
-                              subtitle: Text(
-                                subtitleText,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: spotifyMuted,
-                                ),
-                              ),
+                              subtitle: room.isShared && adderName.isNotEmpty
+                                  ? Row(
+                                      children: [
+                                        Tooltip(
+                                          message: 'Added by $adderName',
+                                          child: ProfileAvatar(
+                                            avatarUrl: adderAvatarUrl,
+                                            initials: adderName[0].toUpperCase(),
+                                            radius: 8,
+                                            fontSize: 9,
+                                            backgroundColor:
+                                                adderMember?.isOwner == true
+                                                ? spotifyGreen
+                                                : const Color(0xff444444),
+                                            foregroundColor:
+                                                adderMember?.isOwner == true
+                                                ? spotifyBlack
+                                                : Colors.white,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            '${track.artist} • $adderName',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: spotifyMuted,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Text(
+                                      track.artist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: spotifyMuted,
+                                      ),
+                                    ),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
