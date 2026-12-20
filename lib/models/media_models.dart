@@ -7,6 +7,8 @@ class Video {
     this.duration = '',
     this.audioUrl,
     this.artworkUrl,
+    this.addedById,
+    this.addedByName,
   });
 
   final String id;
@@ -16,6 +18,8 @@ class Video {
   final String duration;
   final String? audioUrl;
   final String? artworkUrl;
+  final String? addedById;
+  final String? addedByName;
 
   bool get hasBackgroundAudio => audioUrl != null && audioUrl!.isNotEmpty;
 
@@ -34,6 +38,8 @@ class Video {
     duration: json['duration'] as String? ?? '',
     audioUrl: json['audioUrl'] as String?,
     artworkUrl: json['artworkUrl'] as String?,
+    addedById: json['addedById'] as String?,
+    addedByName: json['addedByName'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -44,6 +50,8 @@ class Video {
     'duration': duration,
     if (audioUrl != null) 'audioUrl': audioUrl,
     if (artworkUrl != null) 'artworkUrl': artworkUrl,
+    if (addedById != null) 'addedById': addedById,
+    if (addedByName != null) 'addedByName': addedByName,
   };
 }
 

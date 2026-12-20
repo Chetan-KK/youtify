@@ -302,38 +302,78 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 ),
                               ),
                             ),
-                          SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              padding: EdgeInsets.zero,
-                              trackHeight: 3,
-                              thumbShape: const RoundSliderThumbShape(
-                                enabledThumbRadius: 6,
-                              ),
-                              overlayShape: const RoundSliderOverlayShape(
-                                overlayRadius: 12,
-                              ),
-                              activeTrackColor: Colors.white,
-                              inactiveTrackColor: Colors.white24,
-                              thumbColor: Colors.white,
-                            ),
-                            child: Slider(
-                              value: durationMs > 0 ? sliderValue : 0,
-                              max: sliderMax,
-                              onChangeStart: durationMs > 0
-                                  ? (value) => setState(() => _dragMs = value)
-                                  : null,
-                              onChanged: durationMs > 0
-                                  ? (value) => setState(() => _dragMs = value)
-                                  : null,
-                              onChangeEnd: durationMs > 0
-                                  ? (value) {
-                                      setState(() => _dragMs = null);
-                                      player.seekTo(
-                                        Duration(milliseconds: value.round()),
-                                      );
-                                    }
-                                  : null,
-                            ),
+                          Builder(
+                            builder: (context) {
+                              final isRoomListener =
+                                  RoomService.instance.inRoom &&
+                                  !RoomService.instance.isOwner;
+                              final slider = SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  padding: EdgeInsets.zero,
+                                  trackHeight: 3,
+                                  thumbShape: const RoundSliderThumbShape(
+                                    enabledThumbRadius: 6,
+                                  ),
+                                  overlayShape: const RoundSliderOverlayShape(
+                                    overlayRadius: 12,
+                                  ),
+                                  activeTrackColor: isRoomListener
+                                      ? spotifyGreen
+                                      : Colors.white,
+                                  inactiveTrackColor: Colors.white24,
+                                  thumbColor: isRoomListener
+                                      ? spotifyGreen
+                                      : Colors.white,
+                                ),
+                                child: Slider(
+                                  value: durationMs > 0 ? sliderValue : 0,
+                                  max: sliderMax,
+                                  onChangeStart: isRoomListener
+                                      ? null
+                                      : durationMs > 0
+                                      ? (value) =>
+                                            setState(() => _dragMs = value)
+                                      : null,
+                                  onChanged: isRoomListener
+                                      ? (_) {}
+                                      : durationMs > 0
+                                      ? (value) =>
+                                            setState(() => _dragMs = value)
+                                      : null,
+                                  onChangeEnd: isRoomListener
+                                      ? null
+                                      : durationMs > 0
+                                      ? (value) {
+                                          setState(() => _dragMs = null);
+                                          player.seekTo(
+                                            Duration(
+                                              milliseconds: value.round(),
+                                            ),
+                                          );
+                                        }
+                                      : null,
+                                ),
+                              );
+                              if (!isRoomListener) return slider;
+                              return GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  RoomService.instance
+                                      .resumeListenerAtRoomPosition();
+                                  ScaffoldMessenger.of(context)
+                                    ..hideCurrentSnackBar()
+                                    ..showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Synced to live room position',
+                                        ),
+                                        duration: Duration(seconds: 1),
+                                      ),
+                                    );
+                                },
+                                child: AbsorbPointer(child: slider),
+                              );
+                            },
                           ),
                         ],
                       ),
@@ -535,11 +575,41 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.queue_music),
-              title: const Text('Add to queue'),
-              onTap: () {
-                PlayerService.instance.addToQueue(video);
+              title: Text(
+                RoomService.instance.canAddToQueue
+                    ? 'Add to room queue'
+                    : 'Add to queue',
+              ),
+              onTap: () async {
                 Navigator.pop(context);
-                ScaffoldMessenger.of(this.context)
+                final messenger = ScaffoldMessenger.of(this.context);
+                if (RoomService.instance.canAddToQueue) {
+                  try {
+                    await RoomService.instance.addTrack(video);
+                    messenger
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text('Added "${video.title}" to room queue'),
+                        ),
+                      );
+                  } on RoomException catch (e) {
+                    messenger
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(SnackBar(content: Text(e.message)));
+                  } catch (_) {
+                    messenger
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        const SnackBar(
+                          content: Text('Could not add song to room queue.'),
+                        ),
+                      );
+                  }
+                  return;
+                }
+                PlayerService.instance.addToQueue(video);
+                messenger
                   ..hideCurrentSnackBar()
                   ..showSnackBar(
                     SnackBar(content: Text('Added "${video.title}" to queue')),
@@ -667,9 +737,49 @@ class _PlayerQueueSheetState extends State<_PlayerQueueSheet> {
                       index > player.currentIndex &&
                       index <= player.currentIndex + player.manualQueueCount;
                   return SwipeToQueueTile(
-                    onQueue: () => player.addToQueue(item),
+                    onQueue: () async {
+                      if (RoomService.instance.canAddToQueue) {
+                        try {
+                          await RoomService.instance.addTrack(item);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Added "${item.title}" to room queue',
+                                ),
+                              ),
+                            );
+                        } on RoomException catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(SnackBar(content: Text(e.message)));
+                        }
+                        return;
+                      }
+                      player.addToQueue(item);
+                    },
                     onRemove: isCurrent
                         ? null
+                        : RoomService.instance.inRoom
+                        ? (RoomService.instance.canModifyTrack(item, index)
+                              ? () async {
+                                  try {
+                                    await RoomService.instance.removeTrack(
+                                      index,
+                                    );
+                                  } on RoomException catch (e) {
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context)
+                                      ..hideCurrentSnackBar()
+                                      ..showSnackBar(
+                                        SnackBar(content: Text(e.message)),
+                                      );
+                                  }
+                                }
+                              : null)
                         : () => player.removeFromQueue(index),
                     child: ListTile(
                       leading: ClipRRect(

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - staging
   workflow_dispatch:
 
 permissions:
@@ -35,9 +36,16 @@ jobs:
 
       - name: Create .env asset from GitHub Secrets
         run: |
+          if [ "${{ github.ref }}" = "refs/heads/staging" ]; then
+            API_URL="${{ secrets.STAGING_AUTH_API_URL || secrets.AUTH_API_URL }}"
+            APP_MODE_VAL="staging"
+          else
+            API_URL="${{ secrets.AUTH_API_URL }}"
+            APP_MODE_VAL="prod"
+          fi
           {
-            echo "APP_MODE=prod"
-            echo "AUTH_API_URL=${{ secrets.AUTH_API_URL }}"
+            echo "APP_MODE=$APP_MODE_VAL"
+            echo "AUTH_API_URL=$API_URL"
           } > .env
 
       - name: Get dependencies
@@ -48,10 +56,20 @@ jobs:
         run: |
           RAW_VERSION=$(grep '^version:' pubspec.yaml | cut -d ' ' -f 2 | tr -d '\r')
           BASE_VERSION=$(echo "$RAW_VERSION" | cut -d '+' -f 1)
-          DISPLAY_VERSION="${BASE_VERSION}.${{ github.run_number }}"
+          if [ "${{ github.ref }}" = "refs/heads/staging" ]; then
+            DISPLAY_VERSION="${BASE_VERSION}.${{ github.run_number }}-staging"
+            RELEASE_TITLE="Staging ${BASE_VERSION}.${{ github.run_number }}"
+            IS_PRERELEASE="true"
+          else
+            DISPLAY_VERSION="${BASE_VERSION}.${{ github.run_number }}"
+            RELEASE_TITLE="Release ${BASE_VERSION}.${{ github.run_number }}"
+            IS_PRERELEASE="false"
+          fi
           echo "raw_version=$RAW_VERSION" >> $GITHUB_OUTPUT
           echo "base_version=$BASE_VERSION" >> $GITHUB_OUTPUT
           echo "display_version=$DISPLAY_VERSION" >> $GITHUB_OUTPUT
+          echo "release_title=$RELEASE_TITLE" >> $GITHUB_OUTPUT
+          echo "is_prerelease=$IS_PRERELEASE" >> $GITHUB_OUTPUT
           echo "Display Version: $DISPLAY_VERSION"
 
       - name: Set up Android release signing
@@ -109,11 +127,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.display_version }}
-          name: Release ${{ steps.version.outputs.display_version }}
+          name: ${{ steps.version.outputs.release_title }}
           body: |
-            ## Youtify Release ${{ steps.version.outputs.display_version }}
+            ## Youtify ${{ steps.version.outputs.release_title }}
 
             **Version:** ${{ steps.version.outputs.display_version }}
+            **Branch:** ${{ github.ref_name }}
             **Commit:** ${{ github.sha }}
 
             ### Changes
@@ -134,4 +153,4 @@ jobs:
             build/app/outputs/flutter-apk/youtify-${{ steps.version.outputs.display_version }}-armeabi-v7a.apk
             build/app/outputs/flutter-apk/youtify-${{ steps.version.outputs.display_version }}-x86_64.apk
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.version.outputs.is_prerelease == 'true' }}

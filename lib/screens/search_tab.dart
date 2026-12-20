@@ -494,7 +494,15 @@ class _SearchTabState extends State<SearchTab> {
             ),
           ),
         ),
-      if (_focused &&
+      if (widget.loading && widget.query.isNotEmpty)
+        SliverPadding(
+          padding: EdgeInsets.only(bottom: bottomSpace),
+          sliver: SliverList.builder(
+            itemCount: 8,
+            itemBuilder: (_, _) => const TrackSkeletonRow(),
+          ),
+        )
+      else if (_focused &&
           _draftText.length >= 2 &&
           _suggestions.isNotEmpty &&
           (widget.query.isEmpty || _draftText != widget.query))
@@ -533,11 +541,6 @@ class _SearchTabState extends State<SearchTab> {
               );
             },
           ),
-        )
-      else if (widget.loading && widget.query.isNotEmpty)
-        SliverList.builder(
-          itemCount: 8,
-          itemBuilder: (_, _) => const TrackSkeletonRow(),
         )
       else if (widget.query.isNotEmpty) ...[
         ..._buildSearchResultSlivers(bottomSpace),
