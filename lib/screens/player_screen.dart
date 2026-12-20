@@ -7,6 +7,7 @@ import '../services/favorites_service.dart';
 import '../services/player_service.dart';
 import '../services/room_service.dart';
 import '../widgets/media_tiles.dart';
+import '../widgets/playlist_sheets.dart';
 import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 import 'room_screen.dart';
@@ -571,6 +572,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
               onTap: () {
                 FavoritesService.instance.toggle(video);
                 Navigator.pop(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.playlist_add),
+              title: const Text('Add to playlist'),
+              onTap: () {
+                Navigator.pop(context);
+                showAddToPlaylistSheet(this.context, video);
               },
             ),
             ListTile(

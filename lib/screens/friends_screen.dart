@@ -56,6 +56,79 @@ class _FriendsScreenState extends State<FriendsScreen> {
     }
   }
 
+  Future<void> _openFriendInfoSheet(FriendUser friend) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: const Color(0xff1e1e1e),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xff4a4a4a),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              ProfileAvatar(
+                avatarUrl: friend.avatarUrl,
+                initials: friend.initials,
+                radius: 30,
+                fontSize: 22,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                friend.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Friend',
+                style: TextStyle(color: spotifyMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(sheetCtx).pop();
+                    _confirmRemoveFriend(friend);
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.redAccent,
+                    side: const BorderSide(color: Colors.redAccent),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: const StadiumBorder(),
+                  ),
+                  icon: const Icon(Icons.person_remove_outlined, size: 19),
+                  label: const Text(
+                    'Remove as friend',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _inviteFriend(FriendUser friend) async {
     if (_invitingFriendIds.contains(friend.id) ||
         _invitedFriendIds.contains(friend.id)) {
@@ -307,7 +380,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
                     children: [
                 RefreshIndicator(
                   color: spotifyGreen,
-                  onRefresh: service.load,
+                  onRefresh: () async {
+                    setState(() => _invitedFriendIds.clear());
+                    await service.load();
+                  },
                   child: service.isLoading && friends.isEmpty
                       ? ListView.builder(
                           padding: const EdgeInsets.only(top: 12),
@@ -373,6 +449,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                           itemBuilder: (context, i) {
                             final friend = friends[i];
                             return ListTile(
+                              onLongPress: () => _openFriendInfoSheet(friend),
                               leading: ProfileAvatar(
                                 avatarUrl: friend.avatarUrl,
                                 initials: friend.initials,
@@ -392,40 +469,28 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                   fontSize: 12,
                                 ),
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (inOwnRoom) ...[
-                                    Builder(
+                              trailing: inOwnRoom
+                                  ? Builder(
                                       builder: (context) {
-                                        final alreadyInRoom =
-                                            room?.members.any(
-                                              (m) => m.id == friend.id,
-                                            ) ??
-                                            false;
                                         final sending = _invitingFriendIds
                                             .contains(friend.id);
                                         final invited = _invitedFriendIds
                                             .contains(friend.id);
-                                        final disabled =
-                                            alreadyInRoom || sending || invited;
+                                        final disabled = sending || invited;
                                         return FilledButton(
                                           onPressed: disabled
                                               ? null
                                               : () => _inviteFriend(friend),
                                           style: FilledButton.styleFrom(
-                                            backgroundColor:
-                                                (alreadyInRoom || invited)
+                                            backgroundColor: invited
                                                 ? spotifySurface
                                                 : spotifyGreen,
-                                            disabledBackgroundColor:
-                                                (alreadyInRoom || invited)
+                                            disabledBackgroundColor: invited
                                                 ? spotifySurface
                                                 : spotifyGreen.withValues(
                                                     alpha: 0.6,
                                                   ),
-                                            foregroundColor:
-                                                (alreadyInRoom || invited)
+                                            foregroundColor: invited
                                                 ? spotifyMuted
                                                 : spotifyBlack,
                                             disabledForegroundColor:
@@ -443,9 +508,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                                   strokeWidth: 2,
                                                 )
                                               : Text(
-                                                  alreadyInRoom
-                                                      ? 'In room'
-                                                      : invited
+                                                  invited
                                                       ? 'Invited'
                                                       : 'Invite',
                                                   style: const TextStyle(
@@ -455,40 +518,18 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                                 ),
                                         );
                                       },
-                                    ),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  if (friend.friendshipId != null &&
-                                      _busyRemoveIds.contains(
-                                        friend.friendshipId,
-                                      ))
-                                    const Padding(
-                                      padding: EdgeInsets.all(12),
-                                      child: SpotifyLoader(
-                                        size: 18,
-                                        strokeWidth: 2,
-                                      ),
                                     )
-                                  else
-                                    IconButton(
-                                      onPressed: () =>
-                                          _confirmRemoveFriend(friend),
-                                      tooltip: 'Remove friend',
-                                      icon: const Icon(
-                                        Icons.person_remove_outlined,
-                                        color: spotifyMuted,
-                                        size: 20,
-                                      ),
-                                    ),
-                                ],
-                              ),
+                                  : null,
                             );
                           },
                         ),
                 ),
                 RefreshIndicator(
                   color: spotifyGreen,
-                  onRefresh: service.load,
+                  onRefresh: () async {
+                    setState(() => _invitedFriendIds.clear());
+                    await service.load();
+                  },
                   child: incoming.isEmpty && outgoing.isEmpty
                       ? ListView(
                           padding: const EdgeInsets.all(28),

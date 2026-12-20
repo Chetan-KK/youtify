@@ -123,6 +123,8 @@ class _YoutifyShellState extends State<YoutifyShell>
     }
   }
 
+  bool _inviteSheetOpen = false;
+
   Future<void> _handleRoomInvite(
     RoomInvitePayload invite, {
     required bool openedFromTap,
@@ -143,24 +145,29 @@ class _YoutifyShellState extends State<YoutifyShell>
       await _joinInvitedRoom(invite.roomCode);
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 8),
-          content: Text(
-            '${invite.senderName} invited you to "${invite.roomTitle}"',
-          ),
-          action: SnackBarAction(
-            label: 'Join',
-            textColor: green,
-            onPressed: () => _joinInvitedRoom(invite.roomCode),
-          ),
-        ),
+    if (_inviteSheetOpen) return;
+    _inviteSheetOpen = true;
+    var joined = false;
+    try {
+      joined = await showIncomingRoomInviteSheet(
+        context,
+        senderName: invite.senderName,
+        roomTitle: invite.roomTitle,
+        roomCode: invite.roomCode,
+        onJoin: () => _joinInvitedRoom(invite.roomCode, openRoomSheet: false),
       );
+    } finally {
+      _inviteSheetOpen = false;
+    }
+    if (joined && mounted) {
+      showRoomSheet(context);
+    }
   }
 
-  Future<void> _joinInvitedRoom(String code) async {
+  Future<bool> _joinInvitedRoom(
+    String code, {
+    bool openRoomSheet = true,
+  }) async {
     final normalized = code.trim().toUpperCase();
     if (RoomService.instance.room?.code == normalized) {
       ScaffoldMessenger.of(context)
@@ -168,20 +175,22 @@ class _YoutifyShellState extends State<YoutifyShell>
         ..showSnackBar(
           const SnackBar(content: Text('You are already in this room.')),
         );
-      showRoomSheet(context);
-      return;
+      if (openRoomSheet) showRoomSheet(context);
+      return true;
     }
     try {
       await RoomService.instance.joinRoom(normalized);
-      if (!mounted) return;
-      showRoomSheet(context);
+      if (!mounted) return false;
+      if (openRoomSheet) showRoomSheet(context);
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(content: Text(e.toString().replaceFirst('RoomException: ', ''))),
         );
+      return false;
     }
   }
 
@@ -866,7 +875,6 @@ class _YoutifyShellState extends State<YoutifyShell>
           AuthService.instance.currentUser?.playedCount ?? recent.length,
       onOpenSettings: _openSettings,
       onOpenTaste: () => _push(const TasteSetupScreen()),
-      bottomMiniPlayer: const MiniPlayer(),
     ),
   );
 }

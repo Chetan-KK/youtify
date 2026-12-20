@@ -326,10 +326,6 @@ class PlayerService extends ChangeNotifier {
           var state = (p && typeof p.getPlayerState === 'function') ? p.getPlayerState() : (v && v.ended ? 0 : (v && v.paused ? 2 : 1));
           var t = (p && typeof p.getCurrentTime === 'function') ? p.getCurrentTime() : (v ? v.currentTime : 0);
           var d = (p && typeof p.getDuration === 'function') ? p.getDuration() : (v ? v.duration : 0);
-          if (${_desiredPlaying ? 'true' : 'false'} && state === 2) {
-            if (p && typeof p.playVideo === 'function') p.playVideo();
-            else if (v) v.play().catch(function(){});
-          }
           return JSON.stringify({
             t: isFinite(t) ? t : 0,
             d: isFinite(d) ? d : 0,
@@ -436,6 +432,10 @@ class PlayerService extends ChangeNotifier {
           changed = true;
         } else if (paused && _isPlaying && !_desiredPlaying) {
           _isPlaying = false;
+          changed = true;
+        } else if (ytState == 2 && _isPlaying && d > 0 && !buffering) {
+          _isPlaying = false;
+          _desiredPlaying = false;
           changed = true;
         }
       }
