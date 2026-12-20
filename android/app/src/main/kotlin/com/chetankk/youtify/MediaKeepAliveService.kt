@@ -388,19 +388,19 @@ class MediaKeepAliveService : Service() {
             }
             ACTION_PLAY_PAUSE -> {
                 dispatchMediaAction("toggle", null)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_NEXT -> {
                 dispatchMediaAction("next", null)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_PREV -> {
                 dispatchMediaAction("previous", null)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_LIKE -> {
                 dispatchMediaAction("like", null)
-                return START_STICKY
+                return START_NOT_STICKY
             }
         }
 
@@ -433,7 +433,7 @@ class MediaKeepAliveService : Service() {
             ensureWebView()
             webView?.loadUrl(url)
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun applyPlaybackUpdate(
@@ -511,6 +511,19 @@ class MediaKeepAliveService : Service() {
             metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it)
         }
         session.setMetadata(metaBuilder.build())
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        desiredPlaying = false
+        currentIsPlaying = false
+        webView?.evaluateJavascript(
+            "var v=document.querySelector('video');if(v)v.pause();",
+            null,
+        )
+        dispatchMediaAction("pause", null)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
