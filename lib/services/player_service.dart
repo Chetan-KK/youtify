@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,6 +15,8 @@ import 'favorites_service.dart';
 import 'room_service.dart';
 
 enum RepeatMode { off, all, one }
+
+enum ShuffleMode { off, shuffle, smart }
 
 class PlayerService extends ChangeNotifier {
   PlayerService._();
@@ -44,7 +48,11 @@ class PlayerService extends ChangeNotifier {
   bool _isPlaying = false;
   bool _desiredPlaying = false;
   bool _isBuffering = false;
-  bool _isShuffle = false;
+  ShuffleMode _shuffleMode = ShuffleMode.off;
+  bool _loadingSmartShuffle = false;
+  final Map<String, List<Video>> _recommendedCache = {};
+  List<Video>? _savedUnqueuedTail;
+  String? _savedUnqueuedSeedId;
   RepeatMode _repeatMode = RepeatMode.off;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
@@ -111,7 +119,10 @@ class PlayerService extends ChangeNotifier {
           (_desiredPlaying &&
               _duration == Duration.zero &&
               _errorCode == null));
-  bool get isShuffle => _isShuffle;
+  bool get isShuffle => _shuffleMode != ShuffleMode.off;
+  ShuffleMode get shuffleMode => _shuffleMode;
+  bool get isSmartShuffle => _shuffleMode == ShuffleMode.smart;
+  bool get isLoadingSmartShuffle => _loadingSmartShuffle;
   RepeatMode get repeatMode => _repeatMode;
   bool get isRepeat => _repeatMode != RepeatMode.off;
   bool get isRepeatOne => _repeatMode == RepeatMode.one;
@@ -585,6 +596,8 @@ class PlayerService extends ChangeNotifier {
     _resetListenTracking(video.id);
     _needsRestoreLoad = false;
     _pendingResumePosition = null;
+    _savedUnqueuedTail = null;
+    _savedUnqueuedSeedId = null;
 
     final preservedManual = <Video>[];
     if (manualQueueCountOverride == null &&
@@ -636,6 +649,16 @@ class PlayerService extends ChangeNotifier {
     } else {
       _playDesktopWebYoutube(video);
     }
+    if (_shuffleMode == ShuffleMode.shuffle &&
+        preserveManualQueue &&
+        manualQueueCountOverride == null) {
+      _applyNormalShuffleForCurrent();
+    } else if (_shuffleMode == ShuffleMode.smart &&
+        !RoomService.instance.inRoom &&
+        preserveManualQueue &&
+        manualQueueCountOverride == null) {
+      _applySmartShuffleForCurrent();
+    }
   }
 
   void clearManualQueue() {
@@ -650,13 +673,33 @@ class PlayerService extends ChangeNotifier {
     _persistState(force: true);
   }
 
-  void appendUnqueuedRecommendations(
-    String seedVideoId,
-    List<Video> recommended,
-  ) {
-    if (_currentVideo?.id != seedVideoId ||
-        _currentIndex < 0 ||
-        recommended.isEmpty) {
+  Future<List<Video>> fetchRelatedTracks(String videoId) async {
+    final cached = _recommendedCache[videoId];
+    if (cached != null) return cached;
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) return const [];
+    try {
+      final response = await http
+          .get(Uri.parse('$base/youtube/related/$videoId'))
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return const [];
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final items = (data['items'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(Video.fromJson)
+          .where((v) => v.id.isNotEmpty)
+          .toList();
+      if (items.isNotEmpty) {
+        _recommendedCache[videoId] = items;
+      }
+      return items;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  void _replaceUnqueuedTail(String seedVideoId, List<Video> newTail) {
+    if (_currentVideo?.id != seedVideoId || _currentIndex < 0) {
       return;
     }
     final keepEnd = (_currentIndex + 1 + _manualQueueCount).clamp(
@@ -665,14 +708,21 @@ class PlayerService extends ChangeNotifier {
     );
     final head = _queue.sublist(0, keepEnd);
     final existingIds = head.map((t) => t.id).toSet();
-    final filtered = recommended
+    final filtered = newTail
         .where((t) => t.id.isNotEmpty && existingIds.add(t.id))
         .toList();
-    if (filtered.isEmpty) return;
 
     _queue = [...head, ...filtered];
     notifyListeners();
     _persistState(force: true);
+  }
+
+  void appendUnqueuedRecommendations(
+    String seedVideoId,
+    List<Video> recommended,
+  ) {
+    if (recommended.isEmpty) return;
+    _replaceUnqueuedTail(seedVideoId, recommended);
   }
 
   void addToQueue(Video video) {
@@ -1035,9 +1085,111 @@ class PlayerService extends ChangeNotifier {
     );
   }
 
-  void toggleShuffle() {
-    _isShuffle = !_isShuffle;
+  void resetSmartShuffleToOff() {
+    if (_shuffleMode != ShuffleMode.smart) return;
+    _shuffleMode = ShuffleMode.off;
+    _savedUnqueuedTail = null;
+    _savedUnqueuedSeedId = null;
     notifyListeners();
+  }
+
+  void toggleShuffle() {
+    final prev = _shuffleMode;
+    if (RoomService.instance.inRoom) {
+      _shuffleMode = _shuffleMode == ShuffleMode.shuffle
+          ? ShuffleMode.off
+          : ShuffleMode.shuffle;
+    } else {
+      _shuffleMode = switch (_shuffleMode) {
+        ShuffleMode.off => ShuffleMode.shuffle,
+        ShuffleMode.shuffle => ShuffleMode.smart,
+        ShuffleMode.smart => ShuffleMode.off,
+      };
+    }
+    notifyListeners();
+
+    if (_shuffleMode == ShuffleMode.shuffle) {
+      _applyNormalShuffleForCurrent();
+    } else if (_shuffleMode == ShuffleMode.smart) {
+      _applySmartShuffleForCurrent();
+    } else if (prev == ShuffleMode.smart || prev == ShuffleMode.shuffle) {
+      _restoreFromShuffle();
+    }
+  }
+
+  void _saveUnqueuedTailIfNeeded(Video current) {
+    if (_savedUnqueuedSeedId == current.id) return;
+    final keepEnd = (_currentIndex + 1 + _manualQueueCount).clamp(
+      0,
+      _queue.length,
+    );
+    _savedUnqueuedTail = keepEnd < _queue.length
+        ? List<Video>.from(_queue.sublist(keepEnd))
+        : const [];
+    _savedUnqueuedSeedId = current.id;
+  }
+
+  void _applyNormalShuffleForCurrent() {
+    final current = _currentVideo;
+    if (current == null || _currentIndex < 0) return;
+    _saveUnqueuedTailIfNeeded(current);
+
+    final keepEnd = (_currentIndex + 1 + _manualQueueCount).clamp(
+      0,
+      _queue.length,
+    );
+    if (keepEnd >= _queue.length - 1) return;
+
+    final shuffledTail = List<Video>.from(_queue.sublist(keepEnd))
+      ..shuffle(Random());
+    if (RoomService.instance.inRoom && RoomService.instance.isOwner) {
+      RoomService.instance.ownerAppendRecommendations(current.id, shuffledTail);
+    } else if (!RoomService.instance.inRoom) {
+      _replaceUnqueuedTail(current.id, shuffledTail);
+    }
+  }
+
+  Future<void> _applySmartShuffleForCurrent() async {
+    final current = _currentVideo;
+    if (current == null || _currentIndex < 0) return;
+    _saveUnqueuedTailIfNeeded(current);
+
+    _loadingSmartShuffle = true;
+    notifyListeners();
+    try {
+      final recommended = await fetchRelatedTracks(current.id);
+      if (_shuffleMode != ShuffleMode.smart ||
+          _currentVideo?.id != current.id ||
+          recommended.isEmpty) {
+        return;
+      }
+      if (RoomService.instance.inRoom && RoomService.instance.isOwner) {
+        await RoomService.instance.ownerAppendRecommendations(
+          current.id,
+          recommended,
+        );
+      } else if (!RoomService.instance.inRoom) {
+        _replaceUnqueuedTail(current.id, recommended);
+      }
+    } finally {
+      _loadingSmartShuffle = false;
+      notifyListeners();
+    }
+  }
+
+  void _restoreFromShuffle() {
+    final current = _currentVideo;
+    final saved = _savedUnqueuedTail;
+    final seedId = _savedUnqueuedSeedId;
+    _savedUnqueuedTail = null;
+    _savedUnqueuedSeedId = null;
+    if (current == null || saved == null || seedId != current.id) return;
+
+    if (RoomService.instance.inRoom && RoomService.instance.isOwner) {
+      RoomService.instance.ownerAppendRecommendations(current.id, saved);
+    } else if (!RoomService.instance.inRoom) {
+      _replaceUnqueuedTail(current.id, saved);
+    }
   }
 
   void toggleRepeat() {

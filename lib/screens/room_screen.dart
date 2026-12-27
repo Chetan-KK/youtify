@@ -760,6 +760,7 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
   Future<void> _openRoomSettingsSheet(RoomState room) async {
     var shared = room.isShared;
     var updating = false;
+    var smartShuffling = false;
     await showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -839,6 +840,92 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                             }
                           }
                         },
+                ),
+                const SizedBox(height: 4),
+                Builder(
+                  builder: (context) {
+                    final currentTrack = room.currentTrack;
+                    final canSmartShuffle =
+                        !shared && currentTrack != null && !smartShuffling;
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      enabled: !shared && currentTrack != null,
+                      leading: smartShuffling
+                          ? const SpotifyLoader(size: 18, strokeWidth: 2)
+                          : Icon(
+                              Icons.auto_awesome,
+                              color: (!shared && currentTrack != null)
+                                  ? spotifyGreen
+                                  : spotifyMuted,
+                            ),
+                      title: Text(
+                        'Smart shuffle by current song',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: (!shared && currentTrack != null)
+                              ? Colors.white
+                              : spotifyMuted,
+                        ),
+                      ),
+                      subtitle: Text(
+                        shared
+                            ? 'Not available in Shared Room mode.'
+                            : currentTrack == null
+                            ? 'Play a song first to generate recommendations.'
+                            : 'Update room queue with songs like "${currentTrack.title}".',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: spotifyMuted,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      onTap: !canSmartShuffle
+                          ? null
+                          : () async {
+                              setSheetState(() => smartShuffling = true);
+                              try {
+                                final recommended = await PlayerService.instance
+                                    .fetchRelatedTracks(currentTrack.id);
+                                if (recommended.isEmpty) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(this.context)
+                                    ..hideCurrentSnackBar()
+                                    ..showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Could not load recommendations right now.',
+                                        ),
+                                      ),
+                                    );
+                                  return;
+                                }
+                                await RoomService.instance
+                                    .ownerAppendRecommendations(
+                                      currentTrack.id,
+                                      recommended,
+                                    );
+                                if (sheetCtx.mounted) {
+                                  Navigator.of(sheetCtx).pop();
+                                }
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(this.context)
+                                  ..hideCurrentSnackBar()
+                                  ..showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Updated room queue with songs like "${currentTrack.title}"',
+                                      ),
+                                    ),
+                                  );
+                              } finally {
+                                if (sheetCtx.mounted) {
+                                  setSheetState(() => smartShuffling = false);
+                                }
+                              }
+                            },
+                    );
+                  },
                 ),
               ],
             ),
@@ -1534,7 +1621,11 @@ class _RoomBottomTile extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 20, color: active ? spotifyGreen : Colors.white),
+            Icon(
+              icon,
+              size: 20,
+              color: active ? spotifyGreen : Colors.white,
+            ),
             const SizedBox(height: 4),
             Text(
               label,

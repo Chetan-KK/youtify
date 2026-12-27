@@ -404,11 +404,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         children: [
                           IconButton(
                             onPressed: player.toggleShuffle,
-                            icon: Icon(
-                              Icons.shuffle,
-                              color: player.isShuffle
-                                  ? spotifyGreen
-                                  : Colors.white,
+                            icon: SmartShuffleIcon(
+                              mode: player.shuffleMode,
                               size: 24,
                             ),
                           ),

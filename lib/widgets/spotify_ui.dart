@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/player_service.dart';
+
 const spotifyGreen = Color(0xff1ed760);
 const spotifyBlack = Color(0xff121212);
 const spotifySurface = Color(0xff242424);
@@ -691,6 +693,41 @@ class _AppTextInputSheetState extends State<_AppTextInputSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class SmartShuffleIcon extends StatelessWidget {
+  const SmartShuffleIcon({
+    super.key,
+    required this.mode,
+    this.size = 24,
+  });
+
+  final ShuffleMode mode;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = mode != ShuffleMode.off;
+    final color = active ? spotifyGreen : Colors.white;
+    if (mode != ShuffleMode.smart) {
+      return Icon(Icons.shuffle, color: color, size: size);
+    }
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(Icons.shuffle, color: color, size: size),
+        Positioned(
+          right: -4,
+          top: -4,
+          child: Icon(
+            Icons.auto_awesome,
+            color: spotifyGreen,
+            size: size * 0.48,
+          ),
+        ),
+      ],
     );
   }
 }

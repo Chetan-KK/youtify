@@ -213,6 +213,9 @@ class RoomService extends ChangeNotifier {
     notifyListeners();
 
     final track = created.currentTrack;
+    if (PlayerService.instance.isSmartShuffle) {
+      PlayerService.instance.resetSmartShuffleToOff();
+    }
     if (track != null) {
       PlayerService.instance.playTrack(
         track,
@@ -940,7 +943,7 @@ class RoomService extends ChangeNotifier {
     List<Video> recommended,
   ) async {
     final active = _room;
-    if (active == null || !isOwner || recommended.isEmpty) return;
+    if (active == null || !isOwner) return;
     if (active.currentTrack?.id != seedVideoId || active.currentIndex < 0) {
       return;
     }
@@ -968,7 +971,13 @@ class RoomService extends ChangeNotifier {
         nextQueue.add(t);
       }
     }
-    if (nextQueue.length == active.queue.length) return;
+    final unchanged =
+        nextQueue.length == active.queue.length &&
+        List.generate(
+          nextQueue.length,
+          (i) => nextQueue[i].id == active.queue[i].id,
+        ).every((same) => same);
+    if (unchanged) return;
 
     _suppressOwnerListener = true;
     try {
