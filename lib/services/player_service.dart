@@ -650,6 +650,31 @@ class PlayerService extends ChangeNotifier {
     _persistState(force: true);
   }
 
+  void appendUnqueuedRecommendations(
+    String seedVideoId,
+    List<Video> recommended,
+  ) {
+    if (_currentVideo?.id != seedVideoId ||
+        _currentIndex < 0 ||
+        recommended.isEmpty) {
+      return;
+    }
+    final keepEnd = (_currentIndex + 1 + _manualQueueCount).clamp(
+      0,
+      _queue.length,
+    );
+    final head = _queue.sublist(0, keepEnd);
+    final existingIds = head.map((t) => t.id).toSet();
+    final filtered = recommended
+        .where((t) => t.id.isNotEmpty && existingIds.add(t.id))
+        .toList();
+    if (filtered.isEmpty) return;
+
+    _queue = [...head, ...filtered];
+    notifyListeners();
+    _persistState(force: true);
+  }
+
   void addToQueue(Video video) {
     final current = _currentVideo;
     if (current == null) {
@@ -668,6 +693,9 @@ class PlayerService extends ChangeNotifier {
       0,
       _queue.length,
     );
+    if (insertAt > 0 && _queue[insertAt - 1].id == video.id) {
+      return;
+    }
     _queue.insert(insertAt, video);
     _manualQueueCount++;
     notifyListeners();

@@ -485,6 +485,9 @@ class _YoutifyShellState extends State<YoutifyShell>
 
   void play(Video video, {List<Video>? queue, String? queueTitle}) {
     FocusManager.instance.primaryFocus?.unfocus();
+    final isSearchPlay =
+        queueTitle != null && queueTitle.startsWith('Search: ');
+    final initialQueue = isSearchPlay ? [video] : queue;
     if (RoomService.instance.inRoom) {
       if (RoomService.instance.isOwner) {
         setState(() {
@@ -494,9 +497,12 @@ class _YoutifyShellState extends State<YoutifyShell>
         });
         RoomService.instance.ownerPlayExternal(
           video,
-          queue: queue,
+          queue: initialQueue,
           title: queueTitle,
         );
+        if (isSearchPlay) {
+          _loadSearchRecommendations(video);
+        }
         Navigator.of(context).push(PlayerScreen.route());
       } else {
         ScaffoldMessenger.of(context)
@@ -516,10 +522,37 @@ class _YoutifyShellState extends State<YoutifyShell>
     });
     PlayerService.instance.playTrack(
       video,
-      queue: queue,
+      queue: initialQueue,
       queueTitle: queueTitle,
     );
+    if (isSearchPlay) {
+      _loadSearchRecommendations(video);
+    }
     Navigator.of(context).push(PlayerScreen.route());
+  }
+
+  Future<void> _loadSearchRecommendations(Video seed) async {
+    final base = AuthService.instance.apiBaseUrl;
+    if (base.isEmpty) return;
+    try {
+      final response = await http
+          .get(Uri.parse('$base/youtube/related/${seed.id}'))
+          .timeout(const Duration(seconds: 10));
+      if (!mounted || response.statusCode != 200) return;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final items = (data['items'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(Video.fromJson)
+          .where((v) => v.id.isNotEmpty)
+          .toList();
+      if (items.isEmpty) return;
+
+      if (RoomService.instance.inRoom && RoomService.instance.isOwner) {
+        await RoomService.instance.ownerAppendRecommendations(seed.id, items);
+      } else if (!RoomService.instance.inRoom) {
+        PlayerService.instance.appendUnqueuedRecommendations(seed.id, items);
+      }
+    } catch (_) {}
   }
 
   void openCollection(

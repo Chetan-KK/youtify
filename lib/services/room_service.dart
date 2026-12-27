@@ -626,6 +626,7 @@ class RoomService extends ChangeNotifier {
     final token = AuthService.instance.token;
     final base = AuthService.instance.apiBaseUrl;
     if (active == null || !canAddToQueue || base.isEmpty) return;
+    if (active.queue.isNotEmpty && active.queue.last.id == track.id) return;
     final hadEmptyQueue = active.queue.isEmpty;
 
     final response = await http
@@ -727,12 +728,16 @@ class RoomService extends ChangeNotifier {
     if (oldIndex == newIndex) return;
 
     final updatedQueue = List<Video>.from(active.queue);
-    final currentId = active.currentTrack?.id;
     final moved = updatedQueue.removeAt(oldIndex);
     updatedQueue.insert(newIndex, moved);
-    final nextCurrent = currentId != null
-        ? updatedQueue.indexWhere((t) => t.id == currentId)
-        : active.currentIndex;
+    var nextCurrent = active.currentIndex;
+    if (oldIndex == nextCurrent) {
+      nextCurrent = newIndex;
+    } else if (oldIndex < nextCurrent && newIndex >= nextCurrent) {
+      nextCurrent -= 1;
+    } else if (oldIndex > nextCurrent && newIndex <= nextCurrent) {
+      nextCurrent += 1;
+    }
 
     _room = RoomState(
       code: active.code,
@@ -740,7 +745,7 @@ class RoomService extends ChangeNotifier {
       ownerId: active.ownerId,
       ownerName: active.ownerName,
       queue: updatedQueue,
-      currentIndex: nextCurrent >= 0 ? nextCurrent : active.currentIndex,
+      currentIndex: nextCurrent,
       isPlaying: active.isPlaying,
       positionMs: active.positionMs,
       updatedAt: active.updatedAt,
@@ -859,7 +864,8 @@ class RoomService extends ChangeNotifier {
                 t.addedById != active.ownerId) ||
             i <=
                 active.currentIndex + PlayerService.instance.manualQueueCount;
-        if (isQueued && t.id != video.id && preservedIds.add(t.id)) {
+        if (isQueued && t.id != video.id) {
+          preservedIds.add(t.id);
           preservedQueued.add(t);
         }
       }
@@ -926,6 +932,72 @@ class RoomService extends ChangeNotifier {
       isPlaying: true,
       positionMs: 0,
       forceSeek: true,
+    );
+  }
+
+  Future<void> ownerAppendRecommendations(
+    String seedVideoId,
+    List<Video> recommended,
+  ) async {
+    final active = _room;
+    if (active == null || !isOwner || recommended.isEmpty) return;
+    if (active.currentTrack?.id != seedVideoId || active.currentIndex < 0) {
+      return;
+    }
+
+    final preservedHead = <Video>[];
+    final existingIds = <String>{};
+    for (var i = 0; i < active.queue.length; i++) {
+      final t = active.queue[i];
+      final isCurrentOrBefore = i <= active.currentIndex;
+      final isQueued =
+          _queuedTrackIds.contains(t.id) ||
+          (active.isShared &&
+              t.addedById != null &&
+              t.addedById != active.ownerId) ||
+          i <= active.currentIndex + PlayerService.instance.manualQueueCount;
+      if ((isCurrentOrBefore || isQueued) && existingIds.add(t.id)) {
+        preservedHead.add(t);
+      }
+    }
+
+    final nextQueue = List<Video>.from(preservedHead);
+    for (final t in recommended) {
+      if (nextQueue.length >= 100) break;
+      if (t.id.isNotEmpty && existingIds.add(t.id)) {
+        nextQueue.add(t);
+      }
+    }
+    if (nextQueue.length == active.queue.length) return;
+
+    _suppressOwnerListener = true;
+    try {
+      _room = RoomState(
+        code: active.code,
+        title: active.title,
+        ownerId: active.ownerId,
+        ownerName: active.ownerName,
+        queue: nextQueue,
+        currentIndex: active.currentIndex,
+        isPlaying: active.isPlaying,
+        positionMs: active.positionMs,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+        maxMembers: active.maxMembers,
+        members: active.members,
+        isShared: active.isShared,
+      );
+      PlayerService.instance.updateQueueOrder(
+        nextQueue,
+        currentIndex: active.currentIndex,
+      );
+      notifyListeners();
+    } finally {
+      _suppressOwnerListener = false;
+    }
+
+    await _pushOwnerState(
+      queue: nextQueue,
+      currentIndex: active.currentIndex,
     );
   }
 
