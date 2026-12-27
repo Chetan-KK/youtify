@@ -101,6 +101,7 @@ class RoomService extends ChangeNotifier {
   RoomState? _room;
   String? _memberId;
   String? _endedMessage;
+  final Set<String> _queuedTrackIds = {};
   http.Client? _sseClient;
   StreamSubscription<String>? _sseSub;
   Timer? _seekDebounce;
@@ -136,6 +137,25 @@ class RoomService extends ChangeNotifier {
   bool get isListenerPaused => _listenerPaused;
   bool get isApplyingRemote => _applyingRemote;
   String? get endedMessage => _endedMessage;
+
+  bool get hasQueuedTracks {
+    final active = _room;
+    if (active == null) return false;
+    if (PlayerService.instance.manualQueueCount > 0) return true;
+    if (active.currentIndex < 0 ||
+        active.currentIndex + 1 >= active.queue.length) {
+      return false;
+    }
+    return active.queue
+        .sublist(active.currentIndex + 1)
+        .any(
+          (t) =>
+              _queuedTrackIds.contains(t.id) ||
+              (active.isShared &&
+                  t.addedById != null &&
+                  t.addedById != active.ownerId),
+        );
+  }
 
   String? consumeEndedMessage() {
     final msg = _endedMessage;
@@ -198,6 +218,7 @@ class RoomService extends ChangeNotifier {
         track,
         queue: created.queue,
         queueTitle: 'Room ${created.code}',
+        preserveManualQueue: false,
       );
     }
 
@@ -303,6 +324,7 @@ class RoomService extends ChangeNotifier {
     _room = null;
     _memberId = null;
     _listenerPaused = false;
+    _queuedTrackIds.clear();
     notifyListeners();
 
     if (active == null) return;
@@ -443,6 +465,7 @@ class RoomService extends ChangeNotifier {
     _room = null;
     _memberId = null;
     _listenerPaused = false;
+    _queuedTrackIds.clear();
     _ownerHeartbeat?.cancel();
     _listenerSyncTimer?.cancel();
     _sseReconnectTimer?.cancel();
@@ -623,6 +646,7 @@ class RoomService extends ChangeNotifier {
       throw RoomException(data['error'] as String? ?? 'Could not add song.');
     }
     _room = RoomState.fromJson(data['room'] as Map<String, dynamic>);
+    _queuedTrackIds.add(track.id);
     final current = _room!.currentTrack;
     if (isOwner && hadEmptyQueue && current != null) {
       _suppressOwnerListener = true;
@@ -631,6 +655,7 @@ class RoomService extends ChangeNotifier {
           current,
           queue: _room!.queue,
           queueTitle: 'Room ${_room!.code}',
+          preserveManualQueue: false,
         );
         _lastOwnerVideoId = current.id;
         _lastOwnerPlaying = true;
@@ -759,6 +784,60 @@ class RoomService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> clearQueuedTracks() async {
+    final active = _room;
+    if (active == null || !isOwner) return;
+    final nextQueue = <Video>[];
+    for (var i = 0; i < active.queue.length; i++) {
+      final t = active.queue[i];
+      final isUserQueued =
+          i > active.currentIndex &&
+          (_queuedTrackIds.contains(t.id) ||
+              (active.isShared &&
+                  t.addedById != null &&
+                  t.addedById != active.ownerId) ||
+              i <=
+                  active.currentIndex +
+                      PlayerService.instance.manualQueueCount);
+      if (!isUserQueued) {
+        nextQueue.add(t);
+      }
+    }
+    _queuedTrackIds.clear();
+    _suppressOwnerListener = true;
+    try {
+      _room = RoomState(
+        code: active.code,
+        title: active.title,
+        ownerId: active.ownerId,
+        ownerName: active.ownerName,
+        queue: nextQueue,
+        currentIndex: active.currentIndex,
+        isPlaying: active.isPlaying,
+        positionMs: active.positionMs,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+        maxMembers: active.maxMembers,
+        members: active.members,
+        isShared: active.isShared,
+      );
+      PlayerService.instance.clearManualQueue();
+      if (PlayerService.instance.currentVideo?.id ==
+          _room!.currentTrack?.id) {
+        PlayerService.instance.updateQueueOrder(
+          nextQueue,
+          currentIndex: _room!.currentIndex,
+        );
+      }
+      notifyListeners();
+    } finally {
+      _suppressOwnerListener = false;
+    }
+    await _pushOwnerState(
+      queue: nextQueue,
+      currentIndex: active.currentIndex,
+    );
+  }
+
   Future<void> ownerPlayExternal(
     Video video, {
     List<Video>? queue,
@@ -766,10 +845,32 @@ class RoomService extends ChangeNotifier {
   }) async {
     final active = _room;
     if (active == null || !isOwner) return;
+
+    final preservedQueued = <Video>[];
+    final preservedIds = <String>{};
+    if (active.currentIndex >= 0 &&
+        active.currentIndex + 1 < active.queue.length) {
+      for (var i = active.currentIndex + 1; i < active.queue.length; i++) {
+        final t = active.queue[i];
+        final isQueued =
+            _queuedTrackIds.contains(t.id) ||
+            (active.isShared &&
+                t.addedById != null &&
+                t.addedById != active.ownerId) ||
+            i <=
+                active.currentIndex + PlayerService.instance.manualQueueCount;
+        if (isQueued && t.id != video.id && preservedIds.add(t.id)) {
+          preservedQueued.add(t);
+        }
+      }
+    }
+
     final nextQueue = <Video>[];
     final seen = <String>{};
     for (final item in (queue != null && queue.isNotEmpty ? queue : [video])) {
-      if (item.id.isNotEmpty && seen.add(item.id)) {
+      if (item.id.isNotEmpty &&
+          !preservedIds.contains(item.id) &&
+          seen.add(item.id)) {
         nextQueue.add(item);
         if (nextQueue.length >= 100) break;
       }
@@ -778,6 +879,9 @@ class RoomService extends ChangeNotifier {
     if (idx < 0) {
       nextQueue.insert(0, video);
       idx = 0;
+    }
+    if (preservedQueued.isNotEmpty) {
+      nextQueue.insertAll(idx + 1, preservedQueued);
     }
     final nextTitle = (title != null && title.trim().isNotEmpty)
         ? title.trim()
@@ -797,12 +901,15 @@ class RoomService extends ChangeNotifier {
         updatedAt: DateTime.now().millisecondsSinceEpoch,
         maxMembers: active.maxMembers,
         members: active.members,
+        isShared: active.isShared,
       );
       notifyListeners();
       PlayerService.instance.playTrack(
         video,
         queue: nextQueue,
         queueTitle: 'Room ${active.code}',
+        preserveManualQueue: false,
+        manualQueueCountOverride: preservedQueued.length,
       );
       _lastOwnerVideoId = video.id;
       _lastOwnerPlaying = true;

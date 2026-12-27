@@ -1081,6 +1081,31 @@ class _RoomPanelSheetState extends State<_RoomPanelSheet> {
                         ],
                       ),
                     ),
+                    if (isOwner && RoomService.instance.hasQueuedTracks) ...[
+                      TextButton(
+                        onPressed: () =>
+                            RoomService.instance.clearQueuedTracks(),
+                        style: TextButton.styleFrom(
+                          backgroundColor: const Color(0xff2a2a2a),
+                          foregroundColor: Colors.redAccent,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 7,
+                          ),
+                          minimumSize: Size.zero,
+                          shape: const StadiumBorder(),
+                        ),
+                        child: const Text(
+                          'Clear',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                            color: Colors.redAccent,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     if (room.queue.isNotEmpty &&
                         (isOwner ||
                             (room.isShared &&

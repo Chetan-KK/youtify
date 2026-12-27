@@ -575,11 +575,37 @@ class PlayerService extends ChangeNotifier {
     });
   }
 
-  void playTrack(Video video, {List<Video>? queue, String? queueTitle}) {
+  void playTrack(
+    Video video, {
+    List<Video>? queue,
+    String? queueTitle,
+    bool preserveManualQueue = true,
+    int? manualQueueCountOverride,
+  }) {
     _resetListenTracking(video.id);
     _needsRestoreLoad = false;
     _pendingResumePosition = null;
-    _manualQueueCount = 0;
+
+    final preservedManual = <Video>[];
+    if (manualQueueCountOverride == null &&
+        preserveManualQueue &&
+        _manualQueueCount > 0 &&
+        _currentIndex >= 0 &&
+        _queue.isNotEmpty) {
+      final start = _currentIndex + 1;
+      final end = (_currentIndex + 1 + _manualQueueCount).clamp(
+        0,
+        _queue.length,
+      );
+      if (start < end) {
+        for (final t in _queue.sublist(start, end)) {
+          if (t.id != video.id) {
+            preservedManual.add(t);
+          }
+        }
+      }
+    }
+
     if (queue != null && queue.length > 1) {
       _queue = List<Video>.from(queue);
       _queueTitle = (queueTitle != null && queueTitle.isNotEmpty)
@@ -597,11 +623,31 @@ class PlayerService extends ChangeNotifier {
       _currentIndex = 0;
     }
 
+    if (preservedManual.isNotEmpty) {
+      _queue = List<Video>.from(_queue)
+        ..insertAll(_currentIndex + 1, preservedManual);
+      _manualQueueCount = preservedManual.length;
+    } else {
+      _manualQueueCount = manualQueueCountOverride ?? 0;
+    }
+
     if (video.hasBackgroundAudio) {
       _playNativeAudio(video);
     } else {
       _playDesktopWebYoutube(video);
     }
+  }
+
+  void clearManualQueue() {
+    if (_manualQueueCount <= 0 || _currentIndex < 0 || _queue.isEmpty) return;
+    final start = _currentIndex + 1;
+    final end = (_currentIndex + 1 + _manualQueueCount).clamp(0, _queue.length);
+    if (start < end) {
+      _queue = List<Video>.from(_queue)..removeRange(start, end);
+    }
+    _manualQueueCount = 0;
+    notifyListeners();
+    _persistState(force: true);
   }
 
   void addToQueue(Video video) {
