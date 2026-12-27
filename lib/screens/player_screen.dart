@@ -404,11 +404,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         children: [
                           IconButton(
                             onPressed: player.toggleShuffle,
-                            icon: Icon(
-                              Icons.shuffle,
-                              color: player.isShuffle
-                                  ? spotifyGreen
-                                  : Colors.white,
+                            icon: SmartShuffleIcon(
+                              mode: player.shuffleMode,
                               size: 24,
                             ),
                           ),
@@ -726,12 +723,54 @@ class _PlayerQueueSheetState extends State<_PlayerQueueSheet> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-              child: Text(
-                'Playing from ${player.queueTitle}',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Playing from ${player.queueTitle}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (player.manualQueueCount > 0 &&
+                      (!RoomService.instance.inRoom ||
+                          RoomService.instance.isOwner)) ...[
+                    const SizedBox(width: 10),
+                    TextButton(
+                      onPressed: () {
+                        if (RoomService.instance.inRoom &&
+                            RoomService.instance.isOwner) {
+                          RoomService.instance.clearQueuedTracks();
+                        } else {
+                          player.clearManualQueue();
+                        }
+                      },
+                      style: TextButton.styleFrom(
+                        backgroundColor: const Color(0xff2a2a2a),
+                        foregroundColor: Colors.redAccent,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const Text(
+                        'Clear',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                          color: Colors.redAccent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             Expanded(

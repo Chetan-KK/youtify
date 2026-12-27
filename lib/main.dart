@@ -485,8 +485,16 @@ class _YoutifyShellState extends State<YoutifyShell>
 
   void play(Video video, {List<Video>? queue, String? queueTitle}) {
     FocusManager.instance.primaryFocus?.unfocus();
+    final isSearchPlay =
+        queueTitle != null &&
+        (queueTitle.startsWith('Search: ') || queueTitle == 'Recents');
+    final initialQueue = isSearchPlay ? [video] : queue;
     if (RoomService.instance.inRoom) {
       if (RoomService.instance.isOwner) {
+        final wasSmartShuffle = PlayerService.instance.isSmartShuffle;
+        if (wasSmartShuffle) {
+          PlayerService.instance.resetSmartShuffleToOff();
+        }
         setState(() {
           activeVideo = video;
           recent.removeWhere((item) => item.id == video.id);
@@ -494,9 +502,12 @@ class _YoutifyShellState extends State<YoutifyShell>
         });
         RoomService.instance.ownerPlayExternal(
           video,
-          queue: queue,
+          queue: initialQueue,
           title: queueTitle,
         );
+        if (isSearchPlay || wasSmartShuffle) {
+          _loadSearchRecommendations(video);
+        }
         Navigator.of(context).push(PlayerScreen.route());
       } else {
         ScaffoldMessenger.of(context)
@@ -516,10 +527,24 @@ class _YoutifyShellState extends State<YoutifyShell>
     });
     PlayerService.instance.playTrack(
       video,
-      queue: queue,
+      queue: initialQueue,
       queueTitle: queueTitle,
     );
+    if (isSearchPlay) {
+      _loadSearchRecommendations(video);
+    }
     Navigator.of(context).push(PlayerScreen.route());
+  }
+
+  Future<void> _loadSearchRecommendations(Video seed) async {
+    final items = await PlayerService.instance.fetchRelatedTracks(seed.id);
+    if (!mounted || items.isEmpty) return;
+
+    if (RoomService.instance.inRoom && RoomService.instance.isOwner) {
+      await RoomService.instance.ownerAppendRecommendations(seed.id, items);
+    } else if (!RoomService.instance.inRoom) {
+      PlayerService.instance.appendUnqueuedRecommendations(seed.id, items);
+    }
   }
 
   void openCollection(
