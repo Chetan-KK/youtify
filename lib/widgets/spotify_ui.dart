@@ -96,6 +96,7 @@ class SpotifyTextField extends StatefulWidget {
     this.keyboardType,
     this.textInputAction,
     this.autofocus = false,
+    this.autofillHints,
     this.onSubmitted,
   });
 
@@ -107,6 +108,7 @@ class SpotifyTextField extends StatefulWidget {
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
   final bool autofocus;
+  final Iterable<String>? autofillHints;
   final ValueChanged<String>? onSubmitted;
 
   @override
@@ -135,6 +137,7 @@ class _SpotifyTextFieldState extends State<SpotifyTextField> {
         keyboardType: widget.keyboardType,
         textInputAction: widget.textInputAction,
         autofocus: widget.autofocus,
+        autofillHints: widget.autofillHints,
         onSubmitted: widget.onSubmitted,
         style: const TextStyle(color: Colors.white, fontSize: 16),
         decoration: InputDecoration(

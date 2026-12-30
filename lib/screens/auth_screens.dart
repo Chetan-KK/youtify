@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/auth_service.dart';
 import '../widgets/spotify_ui.dart';
@@ -146,6 +147,7 @@ class _SignupEmailScreenState extends State<SignupEmailScreen> {
             helper: "We'll send a 6-digit verification code to this email.",
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.email],
             autofocus: true,
             onSubmitted: (_) => _sendOtp(),
           ),
@@ -403,6 +405,9 @@ class SignupProfileScreen extends StatefulWidget {
 }
 
 class _SignupProfileScreenState extends State<SignupProfileScreen> {
+  late final _emailAutofillController = TextEditingController(
+    text: widget.email,
+  );
   final _nameController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _loading = false;
@@ -410,6 +415,7 @@ class _SignupProfileScreenState extends State<SignupProfileScreen> {
 
   @override
   void dispose() {
+    _emailAutofillController.dispose();
     _nameController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -445,6 +451,7 @@ class _SignupProfileScreenState extends State<SignupProfileScreen> {
         name: name,
         password: password,
       );
+      TextInput.finishAutofillContext(shouldSave: true);
       if (!mounted) return;
       Navigator.popUntil(context, (route) => route.isFirst);
     } on AuthException catch (e) {
@@ -467,40 +474,55 @@ class _SignupProfileScreenState extends State<SignupProfileScreen> {
     ),
     body: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SpotifyTextField(
-            label: "What's your name?",
-            controller: _nameController,
-            hint: 'e.g. chetan-kk',
-            helper: 'Unique name using a-z, A-Z, . and - only.',
-            textInputAction: TextInputAction.next,
-            autofocus: true,
-          ),
-          const SizedBox(height: 24),
-          SpotifyTextField(
-            label: 'Create a password',
-            controller: _passwordController,
-            obscure: true,
-            helper: 'Use at least 8 characters.',
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _createAccount(),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 14),
-            Text(
-              _error!,
-              style: const TextStyle(color: Colors.orangeAccent, fontSize: 13),
+      child: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 0,
+              height: 0,
+              child: TextField(
+                controller: _emailAutofillController,
+                readOnly: true,
+                autofillHints: const [
+                  AutofillHints.email,
+                  AutofillHints.username,
+                ],
+              ),
+            ),
+            SpotifyTextField(
+              label: "What's your name?",
+              controller: _nameController,
+              hint: 'e.g. chetan-kk',
+              helper: 'Unique name using a-z, A-Z, . and - only.',
+              textInputAction: TextInputAction.next,
+              autofocus: true,
+            ),
+            const SizedBox(height: 24),
+            SpotifyTextField(
+              label: 'Create a password',
+              controller: _passwordController,
+              obscure: true,
+              helper: 'Use at least 8 characters.',
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.newPassword],
+              onSubmitted: (_) => _createAccount(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Text(
+                _error!,
+                style: const TextStyle(color: Colors.orangeAccent, fontSize: 13),
+              ),
+            ],
+            const SizedBox(height: 28),
+            SpotifyPrimaryButton(
+              label: 'Create account',
+              loading: _loading,
+              onPressed: _createAccount,
             ),
           ],
-          const SizedBox(height: 28),
-          SpotifyPrimaryButton(
-            label: 'Create account',
-            loading: _loading,
-            onPressed: _createAccount,
-          ),
-        ],
+        ),
       ),
     ),
   );
@@ -542,6 +564,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       await AuthService.instance.login(email: email, password: password);
+      TextInput.finishAutofillContext(shouldSave: true);
       if (!mounted) return;
       Navigator.popUntil(context, (route) => route.isFirst);
     } on AuthException catch (e) {
@@ -600,66 +623,73 @@ class _LoginScreenState extends State<LoginScreen> {
     ),
     body: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SpotifyTextField(
-            label: 'Email',
-            controller: _emailController,
-            hint: 'name@example.com',
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            autofocus: true,
-          ),
-          const SizedBox(height: 24),
-          SpotifyTextField(
-            label: 'Password',
-            controller: _passwordController,
-            obscure: true,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _login(),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 14),
-            Text(
-              _error!,
-              style: const TextStyle(color: Colors.orangeAccent, fontSize: 13),
+      child: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SpotifyTextField(
+              label: 'Email',
+              controller: _emailController,
+              hint: 'name@example.com',
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [
+                AutofillHints.email,
+                AutofillHints.username,
+              ],
+              autofocus: true,
             ),
-          ],
-          const SizedBox(height: 28),
-          SpotifyPrimaryButton(
-            label: 'Log in',
-            loading: _loading,
-            onPressed: _login,
-          ),
-          const SizedBox(height: 14),
-          SpotifyOutlinedButton(
-            label: _sendingOtp ? 'Sending code...' : 'Log in with email OTP',
-            onPressed: _sendingOtp ? null : _loginWithOtp,
-          ),
-          const SizedBox(height: 14),
-          Center(
-            child: TextButton(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => ForgotPasswordEmailScreen(
-                      initialEmail: _emailController.text.trim(),
+            const SizedBox(height: 24),
+            SpotifyTextField(
+              label: 'Password',
+              controller: _passwordController,
+              obscure: true,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              onSubmitted: (_) => _login(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Text(
+                _error!,
+                style: const TextStyle(color: Colors.orangeAccent, fontSize: 13),
+              ),
+            ],
+            const SizedBox(height: 28),
+            SpotifyPrimaryButton(
+              label: 'Log in',
+              loading: _loading,
+              onPressed: _login,
+            ),
+            const SizedBox(height: 14),
+            SpotifyOutlinedButton(
+              label: _sendingOtp ? 'Sending code...' : 'Log in with email OTP',
+              onPressed: _sendingOtp ? null : _loginWithOtp,
+            ),
+            const SizedBox(height: 14),
+            Center(
+              child: TextButton(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => ForgotPasswordEmailScreen(
+                        initialEmail: _emailController.text.trim(),
+                      ),
                     ),
+                  );
+                },
+                child: const Text(
+                  'Forgot password?',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
                   ),
-                );
-              },
-              child: const Text(
-                'Forgot password?',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
@@ -827,6 +857,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         verificationToken: widget.verificationToken,
         password: password,
       );
+      TextInput.finishAutofillContext(shouldSave: true);
       if (!mounted) return;
       Navigator.popUntil(context, (route) => route.isFirst);
       messenger
@@ -871,6 +902,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
             controller: _passwordController,
             obscure: true,
             textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.newPassword],
             autofocus: true,
           ),
           const SizedBox(height: 8),
