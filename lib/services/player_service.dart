@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:just_audio_background/just_audio_background.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 
 import '../models/media_models.dart';
 import 'auth_service.dart';
@@ -24,6 +26,14 @@ class PlayerService extends ChangeNotifier {
 
   static const _bgChannel = MethodChannel('youtify/bg_service');
   static const _stateKey = 'youtify_playback_state_v1';
+  static final Map<String, ({String url, DateTime expiresAt})>
+  _desktopAudioCache = {};
+
+  bool get _isDesktop =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS);
 
   Timer? _webTimer;
 
@@ -147,16 +157,28 @@ class PlayerService extends ChangeNotifier {
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
-    _bgChannel.setMethodCallHandler(_handleNativeAction);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _bgChannel.setMethodCallHandler(_handleNativeAction);
+    }
     FavoritesService.instance.addListener(_syncNotification);
-    try {
-      await JustAudioBackground.init(
-        androidNotificationChannelId: 'com.chetankk.youtify.audio',
-        androidNotificationChannelName: 'Youtify Playback',
-        androidNotificationOngoing: true,
+    if (_isDesktop) {
+      JustAudioMediaKit.ensureInitialized(
+        linux: true,
+        windows: true,
+        macOS: true,
       );
-    } catch (e) {
-      debugPrint('JustAudioBackground init failed: $e');
+    } else if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      try {
+        await JustAudioBackground.init(
+          androidNotificationChannelId: 'com.chetankk.youtify.audio',
+          androidNotificationChannelName: 'Youtify Playback',
+          androidNotificationOngoing: true,
+        );
+      } catch (e) {
+        debugPrint('JustAudioBackground init failed: $e');
+      }
     }
     await _restoreState();
   }
@@ -644,11 +666,7 @@ class PlayerService extends ChangeNotifier {
       _manualQueueCount = manualQueueCountOverride ?? 0;
     }
 
-    if (video.hasBackgroundAudio) {
-      _playNativeAudio(video);
-    } else {
-      _playDesktopWebYoutube(video);
-    }
+    _playVideo(video);
     if (_shuffleMode == ShuffleMode.shuffle &&
         preserveManualQueue &&
         manualQueueCountOverride == null) {
@@ -805,26 +823,113 @@ class PlayerService extends ChangeNotifier {
     }
     _currentIndex = index;
     final target = _queue[index];
-    if (target.hasBackgroundAudio) {
-      _playNativeAudio(target);
+    _playVideo(target);
+  }
+
+  void _playVideo(Video video, {Duration? resumeFrom}) {
+    if (video.hasBackgroundAudio) {
+      _playNativeAudio(video, resumeFrom: resumeFrom);
+    } else if (_isDesktop) {
+      _playDesktopExtractedAudio(video, resumeFrom: resumeFrom);
     } else {
-      _playDesktopWebYoutube(target);
+      _playDesktopWebYoutube(video, resumeFrom: resumeFrom);
     }
   }
 
-  Future<void> _playNativeAudio(Video video) async {
+  Future<void> _playDesktopExtractedAudio(
+    Video video, {
+    Duration? resumeFrom,
+  }) async {
     _usingNativeAudio = true;
-    try {
-      await _bgChannel.invokeMethod<void>('stop');
-    } catch (_) {}
-
-    _playbackGeneration++;
+    final gen = ++_playbackGeneration;
     _lastEndedGeneration = -1;
     _isPollingWeb = false;
     _seekingTo = null;
     _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
     _currentVideo = video;
-    _position = Duration.zero;
+    _position = resumeFrom ?? Duration.zero;
+    _lastKnownPosition = resumeFrom ?? Duration.zero;
+    _duration = Duration.zero;
+    _errorCode = null;
+    _desiredPlaying = true;
+    _isPlaying = true;
+    _isBuffering = true;
+    _lastProgressAt = DateTime.now();
+    _stallRecoveryStage = 0;
+    _playPauseLockUntil = DateTime.now().add(const Duration(milliseconds: 900));
+    notifyListeners();
+    _persistState(force: true);
+
+    String? resolvedUrl;
+    final cached = _desktopAudioCache[video.id];
+    if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
+      resolvedUrl = cached.url;
+    } else {
+      final yt = yte.YoutubeExplode();
+      try {
+        final manifest = await yt.videos.streamsClient
+            .getManifest(video.id)
+            .timeout(const Duration(seconds: 12));
+        final audioOnly = manifest.audioOnly;
+        if (audioOnly.isNotEmpty) {
+          resolvedUrl = audioOnly.withHighestBitrate().url.toString();
+          _desktopAudioCache[video.id] = (
+            url: resolvedUrl,
+            expiresAt: DateTime.now().add(const Duration(minutes: 25)),
+          );
+        }
+      } catch (e) {
+        debugPrint('Desktop audio extraction failed for ${video.id}: $e');
+      } finally {
+        yt.close();
+      }
+    }
+
+    if (gen != _playbackGeneration || _currentVideo?.id != video.id) return;
+    if (resolvedUrl == null || resolvedUrl.isEmpty) {
+      _isBuffering = false;
+      _isPlaying = false;
+      _desiredPlaying = false;
+      _errorCode = 150;
+      notifyListeners();
+      return;
+    }
+
+    await _playNativeAudio(
+      video,
+      overrideAudioUrl: resolvedUrl,
+      resumeFrom: resumeFrom,
+      incrementGen: false,
+    );
+  }
+
+  Future<void> _playNativeAudio(
+    Video video, {
+    String? overrideAudioUrl,
+    Duration? resumeFrom,
+    bool incrementGen = true,
+  }) async {
+    _usingNativeAudio = true;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _bgChannel.invokeMethod<void>('stop');
+      } catch (_) {}
+    }
+
+    if (incrementGen) {
+      _playbackGeneration++;
+    }
+    _lastEndedGeneration = -1;
+    _isPollingWeb = false;
+    _seekingTo = null;
+    _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
+    _currentVideo = video;
+    if (resumeFrom != null && resumeFrom > Duration.zero) {
+      _pendingResumePosition = resumeFrom;
+      _position = resumeFrom;
+    } else {
+      _position = Duration.zero;
+    }
     _duration = Duration.zero;
     _errorCode = null;
     _desiredPlaying = true;
@@ -841,7 +946,7 @@ class PlayerService extends ChangeNotifier {
     try {
       await player.setAudioSource(
         ja.AudioSource.uri(
-          Uri.parse(video.audioUrl!),
+          Uri.parse(overrideAudioUrl ?? video.audioUrl!),
           tag: MediaItem(
             id: video.id,
             album: _queueTitle,
@@ -923,11 +1028,7 @@ class PlayerService extends ChangeNotifier {
       _manualQueueCount--;
     }
     final target = _queue[_currentIndex];
-    if (target.hasBackgroundAudio) {
-      _playNativeAudio(target);
-    } else {
-      _playDesktopWebYoutube(target);
-    }
+    _playVideo(target);
   }
 
   void previous() {
@@ -941,11 +1042,7 @@ class PlayerService extends ChangeNotifier {
       return;
     }
     final target = _queue[_currentIndex];
-    if (target.hasBackgroundAudio) {
-      _playNativeAudio(target);
-    } else {
-      _playDesktopWebYoutube(target);
-    }
+    _playVideo(target);
   }
 
   Future<void> togglePlayPause() async {

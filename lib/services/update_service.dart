@@ -119,14 +119,26 @@ class UpdateService extends ChangeNotifier {
           if (asset is Map<String, dynamic>) {
             final name = (asset['name'] as String?) ?? '';
             final downloadUrl = asset['browser_download_url'] as String?;
-            if (downloadUrl != null && name.contains('arm64-v8a')) {
-              apkUrl = downloadUrl;
-              break;
-            }
-            if (downloadUrl != null &&
-                name.endsWith('.apk') &&
-                apkUrl == null) {
-              apkUrl = downloadUrl;
+            if (downloadUrl == null) continue;
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+              if (name.endsWith('.deb')) {
+                apkUrl = downloadUrl;
+                break;
+              }
+            } else if (!kIsWeb &&
+                defaultTargetPlatform == TargetPlatform.windows) {
+              if (name.endsWith('.exe')) {
+                apkUrl = downloadUrl;
+                break;
+              }
+            } else {
+              if (name.contains('arm64-v8a')) {
+                apkUrl = downloadUrl;
+                break;
+              }
+              if (name.endsWith('.apk') && apkUrl == null) {
+                apkUrl = downloadUrl;
+              }
             }
           }
         }
