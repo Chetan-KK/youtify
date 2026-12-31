@@ -42,7 +42,12 @@ class PushNotificationService {
     if (_initialized) return;
     _initialized = true;
 
-    if (kIsWeb) return;
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS &&
+            defaultTargetPlatform != TargetPlatform.macOS)) {
+      return;
+    }
     try {
       await Firebase.initializeApp();
       _firebaseReady = true;

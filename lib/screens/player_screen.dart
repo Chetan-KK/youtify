@@ -12,6 +12,19 @@ import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 import 'room_screen.dart';
 
+Future<void> showPlayerQueueSheet(
+  BuildContext context,
+  PlayerService player,
+) {
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    backgroundColor: const Color(0xff242424),
+    showDragHandle: true,
+    builder: (context) => _PlayerQueueSheet(player: player),
+  );
+}
+
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
 
@@ -541,12 +554,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   );
 
   void _showQueue(BuildContext context, PlayerService player) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xff242424),
-      showDragHandle: true,
-      builder: (context) => _PlayerQueueSheet(player: player),
-    );
+    showPlayerQueueSheet(context, player);
   }
 
   void _showMore(BuildContext context, Video video, bool isLiked) {

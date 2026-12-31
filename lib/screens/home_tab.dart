@@ -65,15 +65,20 @@ class HomeTab extends StatelessWidget {
           final showQuickSkeleton =
               LikedPlaylistsService.instance.isLoading &&
               likedPlaylists.isEmpty;
+          final screenWidth = MediaQuery.sizeOf(context).width;
+          final isDesktopWidth = screenWidth >= 900;
           return SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             sliver: SliverGrid.builder(
               itemCount: showQuickSkeleton ? 8 : 1 + quickAlbums.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: MediaQuery.sizeOf(context).width > 650 ? 3 : 2,
+                crossAxisCount: isDesktopWidth
+                    ? 4
+                    : (screenWidth > 650 ? 3 : 2),
                 crossAxisSpacing: 8,
                 mainAxisSpacing: 8,
                 childAspectRatio: 3.1,
+                mainAxisExtent: isDesktopWidth ? 56 : null,
               ),
               itemBuilder: (context, i) {
                 if (i == 0) {
