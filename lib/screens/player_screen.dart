@@ -2,20 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/media_models.dart';
+import '../services/app_settings_service.dart';
 import '../services/artwork_color_service.dart';
 import '../services/favorites_service.dart';
+import '../services/lyrics_service.dart';
 import '../services/player_service.dart';
 import '../services/room_service.dart';
+import '../widgets/lyrics_view.dart';
 import '../widgets/media_tiles.dart';
 import '../widgets/playlist_sheets.dart';
 import '../widgets/progressive_artwork.dart';
 import '../widgets/spotify_ui.dart';
 import 'room_screen.dart';
 
-Future<void> showPlayerQueueSheet(
-  BuildContext context,
-  PlayerService player,
-) {
+Future<void> showPlayerQueueSheet(BuildContext context, PlayerService player) {
   return showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
@@ -77,6 +77,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     animation: Listenable.merge([
       PlayerService.instance,
       FavoritesService.instance,
+      AppSettingsService.instance,
     ]),
     builder: (context, _) {
       final player = PlayerService.instance;
@@ -142,407 +143,552 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
               child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 6, 22, 18),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          IconButton(
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(
-                              Icons.keyboard_arrow_down,
-                              size: 32,
-                            ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(22, 6, 22, 18),
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          height: (constraints.maxHeight - 88).clamp(
+                            520.0,
+                            920.0,
                           ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                Text(
-                                  player.inPlaylist
-                                      ? 'PLAYING FROM PLAYLIST'
-                                      : 'PLAYING FROM YOUTIFY',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    letterSpacing: 1.2,
-                                    color: spotifyMuted,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  player.queueTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => _showMore(context, video, isLiked),
-                            icon: const Icon(Icons.more_horiz),
-                          ),
-                        ],
-                      ),
-                      const Spacer(),
-                      PulseEffect(
-                        active: player.isLoading,
-                        minOpacity: 0.65,
-                        child: AspectRatio(
-                          aspectRatio: 1,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Colors.black54,
-                                  blurRadius: 28,
-                                  offset: Offset(0, 14),
-                                ),
-                              ],
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: ProgressiveArtwork(
-                                url: video.resolvedArtworkUrl,
-                                fallbackIconSize: 72,
-                                fallbackColor: spotifySurface,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (isUnavailable) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: spotifySurface,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
+                          child: Column(
                             children: [
-                              const Icon(
-                                Icons.info_outline,
-                                size: 18,
-                                color: Colors.orangeAccent,
+                              Row(
+                                children: [
+                                  IconButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    icon: const Icon(
+                                      Icons.keyboard_arrow_down,
+                                      size: 32,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          player.inPlaylist
+                                              ? 'PLAYING FROM PLAYLIST'
+                                              : 'PLAYING FROM YOUTIFY',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            letterSpacing: 1.2,
+                                            color: spotifyMuted,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          player.queueTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: () =>
+                                        _showMore(context, video, isLiked),
+                                    icon: const Icon(Icons.more_horiz),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 8),
-                              const Expanded(
-                                child: Text(
-                                  'Owner disabled in-app playback for this video.',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: spotifyMuted,
+                              const Spacer(),
+                              PulseEffect(
+                                active: player.isLoading,
+                                minOpacity: 0.65,
+                                child: AspectRatio(
+                                  aspectRatio: 1,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Colors.black54,
+                                          blurRadius: 28,
+                                          offset: Offset(0, 14),
+                                        ),
+                                      ],
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: ProgressiveArtwork(
+                                        url: video.resolvedArtworkUrl,
+                                        fallbackIconSize: 72,
+                                        fallbackColor: spotifySurface,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                              TextButton(
-                                onPressed: () => launchUrl(
-                                  Uri.https('www.youtube.com', '/watch', {
-                                    'v': video.id,
-                                  }),
-                                  mode: LaunchMode.externalApplication,
+                              if (isUnavailable) ...[
+                                const SizedBox(height: 12),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: spotifySurface,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.info_outline,
+                                        size: 18,
+                                        color: Colors.orangeAccent,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const Expanded(
+                                        child: Text(
+                                          'Owner disabled in-app playback for this video.',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: spotifyMuted,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => launchUrl(
+                                          Uri.https(
+                                            'www.youtube.com',
+                                            '/watch',
+                                            {'v': video.id},
+                                          ),
+                                          mode: LaunchMode.externalApplication,
+                                        ),
+                                        child: const Text('YouTube'),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                child: const Text('YouTube'),
+                              ],
+                              const Spacer(),
+                              if (AppSettingsService
+                                  .instance
+                                  .showLyricsBelowPoster)
+                                Builder(
+                                  builder: (context) {
+                                    final lyrics = LyricsService.instance
+                                        .cached(video.id);
+                                    if (lyrics == null || !lyrics.isSynced) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final idx = LyricsService.activeIndex(
+                                      lyrics.lines,
+                                      player.position,
+                                    );
+                                    if (idx < 0 ||
+                                        idx >= lyrics.lines.length) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 10,
+                                      ),
+                                      child: AnimatedSwitcher(
+                                        duration: const Duration(
+                                          milliseconds: 220,
+                                        ),
+                                        child: Text(
+                                          lyrics.lines[idx].text,
+                                          key: ValueKey('${video.id}_$idx'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          video.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: -.3,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          video.artist,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: spotifyMuted,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: () =>
+                                        FavoritesService.instance.toggle(video),
+                                    icon: Icon(
+                                      isLiked
+                                          ? Icons.favorite
+                                          : Icons.favorite_border,
+                                      color: isLiked
+                                          ? spotifyGreen
+                                          : Colors.white,
+                                      size: 28,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  if (player.isLoading)
+                                    IgnorePointer(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(2),
+                                        child: const LinearProgressIndicator(
+                                          minHeight: 3,
+                                          backgroundColor: Colors.white24,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                                spotifyGreen,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  Builder(
+                                    builder: (context) {
+                                      final isRoomListener =
+                                          RoomService.instance.inRoom &&
+                                          !RoomService.instance.isOwner;
+                                      final slider = SliderTheme(
+                                        data: SliderTheme.of(context).copyWith(
+                                          padding: EdgeInsets.zero,
+                                          trackHeight: 3,
+                                          thumbShape:
+                                              const RoundSliderThumbShape(
+                                                enabledThumbRadius: 6,
+                                              ),
+                                          overlayShape:
+                                              const RoundSliderOverlayShape(
+                                                overlayRadius: 12,
+                                              ),
+                                          activeTrackColor: isRoomListener
+                                              ? spotifyGreen
+                                              : Colors.white,
+                                          inactiveTrackColor: Colors.white24,
+                                          thumbColor: isRoomListener
+                                              ? spotifyGreen
+                                              : Colors.white,
+                                        ),
+                                        child: Slider(
+                                          value: durationMs > 0
+                                              ? sliderValue
+                                              : 0,
+                                          max: sliderMax,
+                                          onChangeStart: isRoomListener
+                                              ? null
+                                              : durationMs > 0
+                                              ? (value) => setState(
+                                                  () => _dragMs = value,
+                                                )
+                                              : null,
+                                          onChanged: isRoomListener
+                                              ? (_) {}
+                                              : durationMs > 0
+                                              ? (value) => setState(
+                                                  () => _dragMs = value,
+                                                )
+                                              : null,
+                                          onChangeEnd: isRoomListener
+                                              ? null
+                                              : durationMs > 0
+                                              ? (value) {
+                                                  setState(
+                                                    () => _dragMs = null,
+                                                  );
+                                                  player.seekTo(
+                                                    Duration(
+                                                      milliseconds: value
+                                                          .round(),
+                                                    ),
+                                                  );
+                                                }
+                                              : null,
+                                        ),
+                                      );
+                                      if (!isRoomListener) return slider;
+                                      return GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () {
+                                          RoomService.instance
+                                              .resumeListenerAtRoomPosition();
+                                          ScaffoldMessenger.of(context)
+                                            ..hideCurrentSnackBar()
+                                            ..showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Synced to live room position',
+                                                ),
+                                                duration: Duration(seconds: 1),
+                                              ),
+                                            );
+                                        },
+                                        child: AbsorbPointer(child: slider),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    _formatDuration(displayPosition),
+                                    style: const TextStyle(
+                                      color: spotifyMuted,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                  Text(
+                                    _formatDuration(player.duration),
+                                    style: const TextStyle(
+                                      color: spotifyMuted,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  IconButton(
+                                    onPressed: player.toggleShuffle,
+                                    icon: SmartShuffleIcon(
+                                      mode: player.shuffleMode,
+                                      size: 24,
+                                    ),
+                                  ),
+                                  Builder(
+                                    builder: (context) {
+                                      final isRoomListener =
+                                          RoomService.instance.inRoom &&
+                                          !RoomService.instance.isOwner;
+                                      return IconButton(
+                                        onPressed: isRoomListener
+                                            ? () {
+                                                ScaffoldMessenger.of(context)
+                                                  ..hideCurrentSnackBar()
+                                                  ..showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        'Only the room host can change songs.',
+                                                      ),
+                                                    ),
+                                                  );
+                                              }
+                                            : (player.canPrevious
+                                                  ? player.previous
+                                                  : null),
+                                        iconSize: 40,
+                                        color: isRoomListener
+                                            ? Colors.white24
+                                            : Colors.white,
+                                        disabledColor: Colors.white24,
+                                        icon: const Icon(Icons.skip_previous),
+                                      );
+                                    },
+                                  ),
+                                  PulseEffect(
+                                    active: player.isLoading,
+                                    minOpacity: 0.6,
+                                    child: Container(
+                                      width: 66,
+                                      height: 66,
+                                      decoration: const BoxDecoration(
+                                        color: Colors.white,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: IconButton(
+                                        onPressed: player.togglePlayPause,
+                                        iconSize: 38,
+                                        color: spotifyBlack,
+                                        icon: Icon(
+                                          player.isPlaying
+                                              ? Icons.pause
+                                              : Icons.play_arrow,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Builder(
+                                    builder: (context) {
+                                      final isRoomListener =
+                                          RoomService.instance.inRoom &&
+                                          !RoomService.instance.isOwner;
+                                      return IconButton(
+                                        onPressed: isRoomListener
+                                            ? () {
+                                                ScaffoldMessenger.of(context)
+                                                  ..hideCurrentSnackBar()
+                                                  ..showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        'Only the room host can change songs.',
+                                                      ),
+                                                    ),
+                                                  );
+                                              }
+                                            : (player.canNext
+                                                  ? player.next
+                                                  : null),
+                                        iconSize: 40,
+                                        color: isRoomListener
+                                            ? Colors.white24
+                                            : Colors.white,
+                                        disabledColor: Colors.white24,
+                                        icon: const Icon(Icons.skip_next),
+                                      );
+                                    },
+                                  ),
+                                  IconButton(
+                                    onPressed: player.toggleRepeat,
+                                    icon: Icon(
+                                      player.isRepeatOne
+                                          ? Icons.repeat_one
+                                          : Icons.repeat,
+                                      color: player.isRepeat
+                                          ? spotifyGreen
+                                          : Colors.white,
+                                      size: 24,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  IconButton(
+                                    onPressed: () => _showListeningOn(context),
+                                    icon: const Icon(
+                                      Icons.devices_outlined,
+                                      color: spotifyMuted,
+                                      size: 20,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: player.hasQueue
+                                        ? () => _showQueue(context, player)
+                                        : null,
+                                    icon: Icon(
+                                      Icons.queue_music,
+                                      color: player.hasQueue
+                                          ? Colors.white
+                                          : Colors.white24,
+                                      size: 22,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ),
-                      ],
-                      const Spacer(),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  video.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: -.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  video.artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: spotifyMuted,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        const SizedBox(height: 12),
+                        Container(
+                          height: 330,
+                          decoration: BoxDecoration(
+                            color: Color.lerp(_bgColor, Colors.black, 0.28),
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                          IconButton(
-                            onPressed: () =>
-                                FavoritesService.instance.toggle(video),
-                            icon: Icon(
-                              isLiked ? Icons.favorite : Icons.favorite_border,
-                              color: isLiked ? spotifyGreen : Colors.white,
-                              size: 28,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          if (player.isLoading)
-                            IgnorePointer(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(2),
-                                child: const LinearProgressIndicator(
-                                  minHeight: 3,
-                                  backgroundColor: Colors.white24,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    spotifyGreen,
-                                  ),
+                          child: Column(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  10,
+                                  8,
+                                  2,
                                 ),
-                              ),
-                            ),
-                          Builder(
-                            builder: (context) {
-                              final isRoomListener =
-                                  RoomService.instance.inRoom &&
-                                  !RoomService.instance.isOwner;
-                              final slider = SliderTheme(
-                                data: SliderTheme.of(context).copyWith(
-                                  padding: EdgeInsets.zero,
-                                  trackHeight: 3,
-                                  thumbShape: const RoundSliderThumbShape(
-                                    enabledThumbRadius: 6,
-                                  ),
-                                  overlayShape: const RoundSliderOverlayShape(
-                                    overlayRadius: 12,
-                                  ),
-                                  activeTrackColor: isRoomListener
-                                      ? spotifyGreen
-                                      : Colors.white,
-                                  inactiveTrackColor: Colors.white24,
-                                  thumbColor: isRoomListener
-                                      ? spotifyGreen
-                                      : Colors.white,
-                                ),
-                                child: Slider(
-                                  value: durationMs > 0 ? sliderValue : 0,
-                                  max: sliderMax,
-                                  onChangeStart: isRoomListener
-                                      ? null
-                                      : durationMs > 0
-                                      ? (value) =>
-                                            setState(() => _dragMs = value)
-                                      : null,
-                                  onChanged: isRoomListener
-                                      ? (_) {}
-                                      : durationMs > 0
-                                      ? (value) =>
-                                            setState(() => _dragMs = value)
-                                      : null,
-                                  onChangeEnd: isRoomListener
-                                      ? null
-                                      : durationMs > 0
-                                      ? (value) {
-                                          setState(() => _dragMs = null);
-                                          player.seekTo(
-                                            Duration(
-                                              milliseconds: value.round(),
-                                            ),
-                                          );
-                                        }
-                                      : null,
-                                ),
-                              );
-                              if (!isRoomListener) return slider;
-                              return GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  RoomService.instance
-                                      .resumeListenerAtRoomPosition();
-                                  ScaffoldMessenger.of(context)
-                                    ..hideCurrentSnackBar()
-                                    ..showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Synced to live room position',
+                                child: Row(
+                                  children: [
+                                    const Expanded(
+                                      child: Text(
+                                        'Lyrics',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
                                         ),
-                                        duration: Duration(seconds: 1),
                                       ),
-                                    );
-                                },
-                                child: AbsorbPointer(child: slider),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            _formatDuration(displayPosition),
-                            style: const TextStyle(
-                              color: spotifyMuted,
-                              fontSize: 11,
-                            ),
-                          ),
-                          Text(
-                            _formatDuration(player.duration),
-                            style: const TextStyle(
-                              color: spotifyMuted,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          IconButton(
-                            onPressed: player.toggleShuffle,
-                            icon: SmartShuffleIcon(
-                              mode: player.shuffleMode,
-                              size: 24,
-                            ),
-                          ),
-                          Builder(
-                            builder: (context) {
-                              final isRoomListener =
-                                  RoomService.instance.inRoom &&
-                                  !RoomService.instance.isOwner;
-                              return IconButton(
-                                onPressed: isRoomListener
-                                    ? () {
-                                        ScaffoldMessenger.of(context)
-                                          ..hideCurrentSnackBar()
-                                          ..showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Only the room host can change songs.',
-                                              ),
+                                    ),
+                                    IconButton(
+                                      onPressed: () =>
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) =>
+                                                  FullScreenLyricsScreen(
+                                                    bgColor: Color.lerp(
+                                                      _bgColor,
+                                                      Colors.black,
+                                                      0.18,
+                                                    )!,
+                                                  ),
                                             ),
-                                          );
-                                      }
-                                    : (player.canPrevious
-                                          ? player.previous
-                                          : null),
-                                iconSize: 40,
-                                color: isRoomListener
-                                    ? Colors.white24
-                                    : Colors.white,
-                                disabledColor: Colors.white24,
-                                icon: const Icon(Icons.skip_previous),
-                              );
-                            },
-                          ),
-                          PulseEffect(
-                            active: player.isLoading,
-                            minOpacity: 0.6,
-                            child: Container(
-                              width: 66,
-                              height: 66,
-                              decoration: const BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                              ),
-                              child: IconButton(
-                                onPressed: player.togglePlayPause,
-                                iconSize: 38,
-                                color: spotifyBlack,
-                                icon: Icon(
-                                  player.isPlaying
-                                      ? Icons.pause
-                                      : Icons.play_arrow,
+                                          ),
+                                      tooltip: 'Expand lyrics',
+                                      icon: const Icon(
+                                        Icons.open_in_full_rounded,
+                                        size: 18,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
+                              Expanded(
+                                child: SyncedLyricsList(
+                                  video: video,
+                                  position: player.position,
+                                  canSeek:
+                                      !(RoomService.instance.inRoom &&
+                                          !RoomService.instance.isOwner),
+                                  onSeek: player.seekTo,
+                                  compact: true,
+                                  autoScroll: false,
+                                  fontSize: 18,
+                                ),
+                              ),
+                            ],
                           ),
-                          Builder(
-                            builder: (context) {
-                              final isRoomListener =
-                                  RoomService.instance.inRoom &&
-                                  !RoomService.instance.isOwner;
-                              return IconButton(
-                                onPressed: isRoomListener
-                                    ? () {
-                                        ScaffoldMessenger.of(context)
-                                          ..hideCurrentSnackBar()
-                                          ..showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Only the room host can change songs.',
-                                              ),
-                                            ),
-                                          );
-                                      }
-                                    : (player.canNext ? player.next : null),
-                                iconSize: 40,
-                                color: isRoomListener
-                                    ? Colors.white24
-                                    : Colors.white,
-                                disabledColor: Colors.white24,
-                                icon: const Icon(Icons.skip_next),
-                              );
-                            },
-                          ),
-                          IconButton(
-                            onPressed: player.toggleRepeat,
-                            icon: Icon(
-                              player.isRepeatOne
-                                  ? Icons.repeat_one
-                                  : Icons.repeat,
-                              color: player.isRepeat
-                                  ? spotifyGreen
-                                  : Colors.white,
-                              size: 24,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          IconButton(
-                            onPressed: () => _showListeningOn(context),
-                            icon: const Icon(
-                              Icons.devices_outlined,
-                              color: spotifyMuted,
-                              size: 20,
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: player.hasQueue
-                                ? () => _showQueue(context, player)
-                                : null,
-                            icon: Icon(
-                              Icons.queue_music,
-                              color: player.hasQueue
-                                  ? Colors.white
-                                  : Colors.white24,
-                              size: 22,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                    ),
                   ),
                 ),
               ),
