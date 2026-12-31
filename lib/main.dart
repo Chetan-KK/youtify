@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ import 'screens/taste_setup_screen.dart';
 import 'services/app_settings_service.dart';
 import 'services/auth_service.dart';
 import 'services/availability_service.dart';
+import 'services/desktop_browser_player.dart';
 import 'services/favorites_service.dart';
 import 'services/liked_playlists_service.dart';
 import 'services/player_service.dart';
@@ -31,6 +33,7 @@ import 'services/room_service.dart';
 import 'services/update_service.dart';
 import 'services/user_playlists_service.dart';
 import 'widgets/app_bottom_bar.dart';
+import 'widgets/desktop_shell.dart';
 import 'widgets/playlist_sheets.dart';
 import 'widgets/spotify_ui.dart';
 import 'widgets/update_dialog.dart';
@@ -114,12 +117,33 @@ class _YoutifyShellState extends State<YoutifyShell>
     _shareChannel.setMethodCallHandler(_handleShareMethod);
     _checkInitialSharedText();
     PushNotificationService.instance.init(onRoomInvite: _handleRoomInvite);
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.linux ||
+            defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS)) {
+      _exitListener = AppLifecycleListener(
+        onExitRequested: () async {
+          await DesktopBrowserPlayer.instance.dispose();
+          return AppExitResponse.exit;
+        },
+      );
+    }
   }
+
+  AppLifecycleListener? _exitListener;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached && RoomService.instance.inRoom) {
-      RoomService.instance.leaveRoom();
+    if (state == AppLifecycleState.detached) {
+      if (RoomService.instance.inRoom) {
+        RoomService.instance.leaveRoom();
+      }
+      if (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.linux ||
+              defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.macOS)) {
+        DesktopBrowserPlayer.instance.dispose();
+      }
     }
   }
 
@@ -508,7 +532,9 @@ class _YoutifyShellState extends State<YoutifyShell>
         if (isSearchPlay || wasSmartShuffle) {
           _loadSearchRecommendations(video);
         }
-        Navigator.of(context).push(PlayerScreen.route());
+        if (MediaQuery.sizeOf(context).width < 900) {
+          Navigator.of(context).push(PlayerScreen.route());
+        }
       } else {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
@@ -533,7 +559,9 @@ class _YoutifyShellState extends State<YoutifyShell>
     if (isSearchPlay) {
       _loadSearchRecommendations(video);
     }
-    Navigator.of(context).push(PlayerScreen.route());
+    if (MediaQuery.sizeOf(context).width < 900) {
+      Navigator.of(context).push(PlayerScreen.route());
+    }
   }
 
   Future<void> _loadSearchRecommendations(Video seed) async {
@@ -775,6 +803,13 @@ class _YoutifyShellState extends State<YoutifyShell>
 
   @override
   void dispose() {
+    _exitListener?.dispose();
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.linux ||
+            defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS)) {
+      DesktopBrowserPlayer.instance.dispose();
+    }
     WidgetsBinding.instance.removeObserver(this);
     RoomService.instance.removeListener(_onGlobalRoomChange);
     searchController.dispose();
@@ -842,21 +877,53 @@ class _YoutifyShellState extends State<YoutifyShell>
         }
         SystemNavigator.pop();
       },
-      child: Scaffold(
-        extendBody: true,
-        body: SafeArea(
-          bottom: false,
-          child: Row(
-            children: [
-              if (wide)
-                SideNavigation(
-                  selected: tab,
-                  onSelect: _selectTab,
-                  onProfile: _openProfile,
-                  onSettings: _openSettings,
-                  onCollection: openCollection,
+      child: wide
+          ? DesktopShell(
+              selectedTab: tab,
+              canPopActiveNav: _activeNav.canPop(),
+              onBack: () {
+                FocusManager.instance.primaryFocus?.unfocus();
+                final nav = _navKeys[tab].currentState;
+                if (nav != null && nav.canPop()) {
+                  nav.pop();
+                  setState(() {});
+                } else if (tab != 0) {
+                  setState(() => tab = 0);
+                }
+              },
+              onSelectTab: _selectTab,
+              searchController: searchController,
+              onSearch: searchVideos,
+              onProfile: _openProfile,
+              onSettings: _openSettings,
+              onFriends: _openFriends,
+              onCollection: openCollection,
+              onAlbum: openAlbum,
+              onMore: showSongMenu,
+              liked: FavoritesService.instance.items,
+              albums: albums,
+              recent: recent,
+              centerChild: _TabPages(
+                pages: pages,
+                child: IndexedStack(
+                  index: tab,
+                  children: [
+                    for (var i = 0; i < pages.length; i++)
+                      Navigator(
+                        key: _navKeys[i],
+                        observers: [_tabNavObservers[i]],
+                        onGenerateRoute: (_) => MaterialPageRoute<void>(
+                          builder: (context) => _TabPages.of(context)[i],
+                        ),
+                      ),
+                  ],
                 ),
-              Expanded(
+              ),
+            )
+          : Scaffold(
+              extendBody: true,
+              body: SafeArea(
+                bottom: false,
                 child: _TabPages(
                   pages: pages,
                   child: IndexedStack(
@@ -877,15 +944,12 @@ class _YoutifyShellState extends State<YoutifyShell>
                   ),
                 ),
               ),
-            ],
-          ),
-        ),
-        bottomNavigationBar: AppBottomBar(
-          selectedTab: tab,
-          onSelectTab: _selectTab,
-          showNav: !wide,
-        ),
-      ),
+              bottomNavigationBar: AppBottomBar(
+                selectedTab: tab,
+                onSelectTab: _selectTab,
+                showNav: true,
+              ),
+            ),
     );
   }
 

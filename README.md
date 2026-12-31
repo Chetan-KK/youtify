@@ -7,7 +7,7 @@
 **Stream YouTube music with a clean, ad-free Spotify-inspired experience — complete with background playback, playlist imports, and live listening rooms.**
 
 [![Latest Release](https://img.shields.io/github/v/release/Chetan-KK/youtify?style=for-the-badge&color=1ED760&labelColor=121212&logo=github)](https://github.com/Chetan-KK/youtify/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-Android-1ED760?style=for-the-badge&logo=android&logoColor=121212&labelColor=121212)](https://github.com/Chetan-KK/youtify/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Android%20%E2%80%A2%20Linux%20%E2%80%A2%20Windows-1ED760?style=for-the-badge&labelColor=121212)](https://github.com/Chetan-KK/youtify/releases/latest)
 [![Built With Flutter](https://img.shields.io/badge/Flutter-Dart-02569B?style=for-the-badge&logo=flutter&logoColor=white&labelColor=121212)](https://flutter.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-1ED760?style=for-the-badge&labelColor=121212)](LICENSE)
 [![Zero Ads](https://img.shields.io/badge/Ads-0%25%20Ad--Free-1ED760?style=for-the-badge&labelColor=121212)](#-why-youtify)
@@ -15,7 +15,13 @@
 <br />
 
 <a href="https://github.com/Chetan-KK/youtify/releases/latest">
-  <img src="https://img.shields.io/badge/Download_Latest_APK-Android-1ED760?style=for-the-badge&logo=android&logoColor=121212" height="44" alt="Download Latest APK" />
+  <img src="https://img.shields.io/badge/Download_APK-Android-1ED760?style=for-the-badge&logo=android&logoColor=121212" height="42" alt="Download Android APK" />
+</a>
+<a href="https://github.com/Chetan-KK/youtify/releases/latest">
+  <img src="https://img.shields.io/badge/Download_.DEB-Linux-1ED760?style=for-the-badge&logo=linux&logoColor=121212" height="42" alt="Download Linux .deb" />
+</a>
+<a href="https://github.com/Chetan-KK/youtify/releases/latest">
+  <img src="https://img.shields.io/badge/Download_.EXE-Windows-1ED760?style=for-the-badge&logo=windows&logoColor=121212" height="42" alt="Download Windows .exe" />
 </a>
 
 *No subscriptions. No interruptions. Just your music.*
@@ -48,7 +54,7 @@ Tired of unskippable ads, playback stopping the moment you lock your phone, or p
 - **Smart Library & Custom Playlists** — Like songs, save YouTube playlists, create your own public or private playlists, and find tracks instantly with **Find in playlist** + **Sort**.
 - **Gesture-First Controls** — Swipe tracks to add to queue (customizable left/right swipe in Settings), drag to reorder your live queue, and enjoy dynamic artwork-tinted player backgrounds.
 - **Personalized Home Feed** — Pick your favorite artists and moods during Taste Setup (or anytime from your profile) to tailor your recommendations.
-- **In-App Update Checks** — Get notified automatically when a new APK release drops on GitHub.
+- **In-App Update Checks** — Get notified automatically when a new release (`.apk`, `.deb`, or `.exe`) drops on GitHub.
 
 ---
 
@@ -96,9 +102,14 @@ Tired of unskippable ads, playback stopping the moment you lock your phone, or p
 
 ## Download & Install
 
-1. Open the [**Latest Releases**](https://github.com/Chetan-KK/youtify/releases/latest) page.
-2. Download the APK for your Android device (split ABIs like `arm64-v8a` are built automatically for smaller downloads).
-3. Open the downloaded `.apk` and allow installation from your browser/file manager if prompted.
+Open the [**Latest Releases**](https://github.com/Chetan-KK/youtify/releases/latest) page and pick your platform:
+
+- **Android (`.apk`)**: Download `youtify-*-arm64-v8a.apk` (recommended for most modern Android phones) and install it.
+- **Linux (`.deb`)**: Download `youtify-*-linux-x64.deb` and install via:
+  ```bash
+  sudo apt install ./youtify-*-linux-x64.deb
+  ```
+- **Windows (`.exe`)**: Download `youtify-*-windows-x64-setup.exe` and run the installer.
 
 ---
 
@@ -106,9 +117,9 @@ Tired of unskippable ads, playback stopping the moment you lock your phone, or p
 
 ### Tech Stack
 
-- **Mobile App (`lib/`)**: Flutter (`Dart ^3.13.2`), `just_audio`, `just_audio_background`, `youtube_explode_dart`, `youtube_player_iframe`, `webview_flutter`, `shared_preferences`, `flutter_dotenv`
+- **App (`lib/`)**: Flutter (`Dart ^3.13.2`) for Android, Linux & Windows — `just_audio`, `just_audio_background`, `just_audio_media_kit`, `youtube_explode_dart`, `shared_preferences`, `flutter_dotenv`
 - **Backend API (`server/`)**: Node.js (ESM), Express, Prisma ORM, PostgreSQL, JWT Auth, SSE (Server-Sent Events) for live room sync
-- **CI/CD**: GitHub Actions (`.github/workflows/release-apk.yml`) builds and publishes signed, split-ABI Android APKs on push to `main`
+- **CI/CD**: GitHub Actions (`.github/workflows/release-apk.yml`) builds and publishes signed split-ABI Android APKs, Linux `.deb`, and Windows `.exe` installers on push to `main` (and pre-releases on `staging`)
 
 ### Project Structure
 
@@ -163,11 +174,13 @@ flutter pub get
 flutter run
 ```
 
-To verify static analysis or build a release APK locally:
+To verify static analysis or build release packages locally:
 
 ```bash
 flutter analyze
 flutter build apk --split-per-abi
+flutter build linux --release --split-debug-info=build/debug-info
+flutter build windows --release
 ```
 
 ### 3. Push Notifications Setup (Optional — Free Firebase Spark Plan)

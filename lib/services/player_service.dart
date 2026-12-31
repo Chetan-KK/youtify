@@ -9,10 +9,10 @@ import 'package:just_audio/just_audio.dart' as ja;
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 
 import '../models/media_models.dart';
 import 'auth_service.dart';
+import 'desktop_browser_player.dart';
 import 'favorites_service.dart';
 import 'room_service.dart';
 
@@ -26,8 +26,6 @@ class PlayerService extends ChangeNotifier {
 
   static const _bgChannel = MethodChannel('youtify/bg_service');
   static const _stateKey = 'youtify_playback_state_v1';
-  static final Map<String, ({String url, DateTime expiresAt})>
-  _desktopAudioCache = {};
 
   bool get _isDesktop =>
       !kIsWeb &&
@@ -66,7 +64,9 @@ class PlayerService extends ChangeNotifier {
   RepeatMode _repeatMode = RepeatMode.off;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  double _volume = 1.0;
   int? _errorCode;
+  final List<String> _debugLogs = [];
 
   DateTime _playPauseLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
@@ -138,7 +138,16 @@ class PlayerService extends ChangeNotifier {
   bool get isRepeatOne => _repeatMode == RepeatMode.one;
   Duration get position => _position;
   Duration get duration => _duration;
+  double get volume => _volume;
   int? get errorCode => _errorCode;
+  List<String> get debugLogs => List.unmodifiable(_debugLogs);
+
+  void _addDebugLog(String msg) {
+    final ts = DateTime.now().toIso8601String().substring(11, 19);
+    _debugLogs.insert(0, '[$ts] $msg');
+    if (_debugLogs.length > 30) _debugLogs.removeLast();
+    debugPrint('YoutifyPlayer: $msg');
+  }
 
   bool get inPlaylist => _queue.length > 1 && _currentIndex >= 0;
   bool get hasQueue => _queue.isNotEmpty && _currentIndex >= 0;
@@ -162,11 +171,17 @@ class PlayerService extends ChangeNotifier {
     }
     FavoritesService.instance.addListener(_syncNotification);
     if (_isDesktop) {
-      JustAudioMediaKit.ensureInitialized(
-        linux: true,
-        windows: true,
-        macOS: true,
-      );
+      try {
+        JustAudioMediaKit.ensureInitialized(
+          linux: true,
+          windows: true,
+          macOS: true,
+        );
+        _addDebugLog('JustAudioMediaKit initialized');
+        unawaited(DesktopBrowserPlayer.instance.warmup());
+      } catch (e) {
+        _addDebugLog('JustAudioMediaKit init error: $e');
+      }
     } else if (!kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS)) {
@@ -267,12 +282,15 @@ class PlayerService extends ChangeNotifier {
       _isBuffering = false;
 
       if (!_usingNativeAudio &&
-          !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android) {
+          (_isDesktop ||
+              (!kIsWeb && defaultTargetPlatform == TargetPlatform.android))) {
         try {
-          final activeState = await _bgChannel.invokeMapMethod<String, dynamic>(
-            'getActiveState',
-          );
+          final activeState = _isDesktop
+              ? await DesktopBrowserPlayer.instance
+                    .tryAttachAndGetActiveState()
+              : await _bgChannel.invokeMapMethod<String, dynamic>(
+                  'getActiveState',
+                );
           final active = activeState?['active'] == true;
           final activeUrl = activeState?['url'] as String? ?? '';
           if (active && activeUrl.contains(restored.id)) {
@@ -321,6 +339,9 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<String?> _evalWebJs(String script) async {
+    if (_isDesktop) {
+      return DesktopBrowserPlayer.instance.evalJs(script);
+    }
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     try {
       return await _bgChannel
@@ -359,10 +380,12 @@ class PlayerService extends ChangeNotifier {
           var state = (p && typeof p.getPlayerState === 'function') ? p.getPlayerState() : (v && v.ended ? 0 : (v && v.paused ? 2 : 1));
           var t = (p && typeof p.getCurrentTime === 'function') ? p.getCurrentTime() : (v ? v.currentTime : 0);
           var d = (p && typeof p.getDuration === 'function') ? p.getDuration() : (v ? v.duration : 0);
+          var hasErr = !!document.querySelector('.ytp-error');
           return JSON.stringify({
             t: isFinite(t) ? t : 0,
             d: isFinite(d) ? d : 0,
-            s: state
+            s: state,
+            err: hasErr
           });
         })();
       ''');
@@ -383,6 +406,22 @@ class PlayerService extends ChangeNotifier {
       final t = (decoded['t'] as num?)?.toDouble() ?? 0;
       final d = (decoded['d'] as num?)?.toDouble() ?? 0;
       final ytState = (decoded['s'] as num?)?.toInt() ?? -1;
+      final hasYtError = decoded['err'] == true;
+      if (hasYtError && _desiredPlaying && _isDesktop) {
+        final resumePos = _lastKnownPosition > Duration.zero
+            ? _lastKnownPosition
+            : _position;
+        final resumeSec = resumePos.inSeconds;
+        final reloadUrl = resumeSec > 0
+            ? 'https://www.youtube.com/watch?v=${video.id}&t=${resumeSec}s'
+            : 'https://www.youtube.com/watch?v=${video.id}';
+        _lastProgressAt = DateTime.now();
+        await DesktopBrowserPlayer.instance.loadUrl(
+          reloadUrl,
+          forceNavigate: true,
+        );
+        return;
+      }
       // YouTube getPlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
       final ended = ytState == 0;
       final paused = ytState == 2 || ytState == 5 || ytState == -1;
@@ -547,6 +586,7 @@ class PlayerService extends ChangeNotifier {
   void _ensureAudioPlayer() {
     if (_audioPlayer != null) return;
     final player = ja.AudioPlayer();
+    player.setVolume(_volume);
     _audioPlayer = player;
 
     _audioStateSub = player.playerStateStream.listen((state) {
@@ -829,78 +869,9 @@ class PlayerService extends ChangeNotifier {
   void _playVideo(Video video, {Duration? resumeFrom}) {
     if (video.hasBackgroundAudio) {
       _playNativeAudio(video, resumeFrom: resumeFrom);
-    } else if (_isDesktop) {
-      _playDesktopExtractedAudio(video, resumeFrom: resumeFrom);
     } else {
       _playDesktopWebYoutube(video, resumeFrom: resumeFrom);
     }
-  }
-
-  Future<void> _playDesktopExtractedAudio(
-    Video video, {
-    Duration? resumeFrom,
-  }) async {
-    _usingNativeAudio = true;
-    final gen = ++_playbackGeneration;
-    _lastEndedGeneration = -1;
-    _isPollingWeb = false;
-    _seekingTo = null;
-    _seekLockUntil = DateTime.fromMillisecondsSinceEpoch(0);
-    _currentVideo = video;
-    _position = resumeFrom ?? Duration.zero;
-    _lastKnownPosition = resumeFrom ?? Duration.zero;
-    _duration = Duration.zero;
-    _errorCode = null;
-    _desiredPlaying = true;
-    _isPlaying = true;
-    _isBuffering = true;
-    _lastProgressAt = DateTime.now();
-    _stallRecoveryStage = 0;
-    _playPauseLockUntil = DateTime.now().add(const Duration(milliseconds: 900));
-    notifyListeners();
-    _persistState(force: true);
-
-    String? resolvedUrl;
-    final cached = _desktopAudioCache[video.id];
-    if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
-      resolvedUrl = cached.url;
-    } else {
-      final yt = yte.YoutubeExplode();
-      try {
-        final manifest = await yt.videos.streamsClient
-            .getManifest(video.id)
-            .timeout(const Duration(seconds: 12));
-        final audioOnly = manifest.audioOnly;
-        if (audioOnly.isNotEmpty) {
-          resolvedUrl = audioOnly.withHighestBitrate().url.toString();
-          _desktopAudioCache[video.id] = (
-            url: resolvedUrl,
-            expiresAt: DateTime.now().add(const Duration(minutes: 25)),
-          );
-        }
-      } catch (e) {
-        debugPrint('Desktop audio extraction failed for ${video.id}: $e');
-      } finally {
-        yt.close();
-      }
-    }
-
-    if (gen != _playbackGeneration || _currentVideo?.id != video.id) return;
-    if (resolvedUrl == null || resolvedUrl.isEmpty) {
-      _isBuffering = false;
-      _isPlaying = false;
-      _desiredPlaying = false;
-      _errorCode = 150;
-      notifyListeners();
-      return;
-    }
-
-    await _playNativeAudio(
-      video,
-      overrideAudioUrl: resolvedUrl,
-      resumeFrom: resumeFrom,
-      incrementGen: false,
-    );
   }
 
   Future<void> _playNativeAudio(
@@ -944,7 +915,7 @@ class PlayerService extends ChangeNotifier {
     _ensureAudioPlayer();
     final player = _audioPlayer!;
     try {
-      await player.setAudioSource(
+      final loadedDur = await player.setAudioSource(
         ja.AudioSource.uri(
           Uri.parse(overrideAudioUrl ?? video.audioUrl!),
           tag: MediaItem(
@@ -958,11 +929,21 @@ class PlayerService extends ChangeNotifier {
         initialPosition: _pendingResumePosition,
       );
       _pendingResumePosition = null;
+      if (loadedDur != null && loadedDur > Duration.zero) {
+        _duration = loadedDur;
+      }
+      _isBuffering = false;
+      notifyListeners();
+      _addDebugLog(
+        'Playing ${video.id} (dur=${loadedDur?.inSeconds ?? _duration.inSeconds}s)',
+      );
       await player.play();
-    } catch (_) {
+    } catch (e) {
+      _addDebugLog('Audio playback error for ${video.id}: $e');
       _isBuffering = false;
       _isPlaying = false;
       _desiredPlaying = false;
+      _errorCode = 150;
       notifyListeners();
     }
   }
@@ -1003,6 +984,11 @@ class PlayerService extends ChangeNotifier {
     final url = resumeSec > 0
         ? 'https://www.youtube.com/watch?v=${video.id}&t=${resumeSec}s'
         : 'https://www.youtube.com/watch?v=${video.id}';
+    if (_isDesktop) {
+      await DesktopBrowserPlayer.instance.loadUrl(url);
+      await DesktopBrowserPlayer.instance.setVolume(_volume);
+      return;
+    }
     try {
       await _bgChannel.invokeMethod<void>('loadUrl', {
         'url': url,
@@ -1060,12 +1046,7 @@ class PlayerService extends ChangeNotifier {
       _needsRestoreLoad = false;
       final resumeAt = _position;
       final video = _currentVideo!;
-      if (video.hasBackgroundAudio) {
-        _pendingResumePosition = resumeAt;
-        await _playNativeAudio(video);
-      } else {
-        await _playDesktopWebYoutube(video, resumeFrom: resumeAt);
-      }
+      _playVideo(video, resumeFrom: resumeAt);
       return;
     }
 
@@ -1178,8 +1159,9 @@ class PlayerService extends ChangeNotifier {
 
     final seconds = clamped.inMilliseconds / 1000.0;
     await _evalWebJs(
-      "var p=document.getElementById('movie_player');if(p&&p.seekTo){p.seekTo($seconds,true);${_desiredPlaying ? 'if(p.playVideo)p.playVideo();' : ''}}else{var v=document.querySelector('video');if(v){v.currentTime=$seconds;${_desiredPlaying ? 'v.play().catch(function(){});' : ''}}}",
+      "var p=document.getElementById('movie_player');if(p&&p.seekTo){p.seekTo($seconds,true);${_desiredPlaying ? 'if(p.playVideo)p.playVideo();' : ''}}else{var v=document.querySelector('video');if(v){v.currentTime=$seconds;${_desiredPlaying ? 'if(v.paused)v.play().catch(function(){});' : ''}}}",
     );
+    Future.delayed(const Duration(milliseconds: 150), _pollWebVideo);
   }
 
   void resetSmartShuffleToOff() {
@@ -1188,6 +1170,20 @@ class PlayerService extends ChangeNotifier {
     _savedUnqueuedTail = null;
     _savedUnqueuedSeedId = null;
     notifyListeners();
+  }
+
+  Future<void> setVolume(double value) async {
+    final next = value.clamp(0.0, 1.0);
+    if (_volume == next) return;
+    _volume = next;
+    notifyListeners();
+    try {
+      if (_isDesktop && !_usingNativeAudio) {
+        await DesktopBrowserPlayer.instance.setVolume(next);
+      } else {
+        await _audioPlayer?.setVolume(next);
+      }
+    } catch (_) {}
   }
 
   void toggleShuffle() {
@@ -1310,6 +1306,9 @@ class PlayerService extends ChangeNotifier {
     _audioPosSub?.cancel();
     _audioDurSub?.cancel();
     _audioPlayer?.dispose();
+    if (_isDesktop) {
+      DesktopBrowserPlayer.instance.dispose();
+    }
     super.dispose();
   }
 }
