@@ -13,6 +13,7 @@ import '../services/room_service.dart';
 import '../services/update_service.dart';
 import '../services/user_playlists_service.dart';
 import 'media_tiles.dart';
+import 'lyrics_view.dart';
 import 'playlist_sheets.dart';
 import 'progressive_artwork.dart';
 import 'spotify_ui.dart';
@@ -257,6 +258,7 @@ class DesktopShell extends StatefulWidget {
 
 class _DesktopShellState extends State<DesktopShell> {
   bool _showNowPlaying = true;
+  bool _showLyrics = false;
 
   @override
   Widget build(BuildContext context) {
@@ -302,15 +304,18 @@ class _DesktopShellState extends State<DesktopShell> {
                     builder: (context, _) {
                       final hasVideo =
                           PlayerService.instance.currentVideo != null;
-                      if (!hasVideo || !_showNowPlaying) {
+                      if (!hasVideo || (!_showNowPlaying && !_showLyrics)) {
                         return const SizedBox.shrink();
                       }
                       return Row(
                         children: [
                           const SizedBox(width: 8),
                           _DesktopNowPlayingPanel(
-                            onClose: () =>
-                                setState(() => _showNowPlaying = false),
+                            showLyrics: _showLyrics,
+                            onClose: () => setState(() {
+                              _showNowPlaying = false;
+                              _showLyrics = false;
+                            }),
                             onMore: widget.onMore,
                           ),
                         ],
@@ -322,9 +327,20 @@ class _DesktopShellState extends State<DesktopShell> {
             ),
           ),
           _DesktopPlayerBar(
-            showNowPlaying: _showNowPlaying,
-            onToggleNowPlaying: () =>
-                setState(() => _showNowPlaying = !_showNowPlaying),
+            showNowPlaying: _showNowPlaying && !_showLyrics,
+            showLyrics: _showLyrics,
+            onToggleNowPlaying: () => setState(() {
+              if (_showLyrics) {
+                _showLyrics = false;
+                _showNowPlaying = true;
+              } else {
+                _showNowPlaying = !_showNowPlaying;
+              }
+            }),
+            onToggleLyrics: () => setState(() {
+              _showLyrics = !_showLyrics;
+              if (_showLyrics) _showNowPlaying = true;
+            }),
           ),
         ],
       ),
@@ -871,10 +887,12 @@ class _SidebarItem extends StatelessWidget {
 
 class _DesktopNowPlayingPanel extends StatelessWidget {
   const _DesktopNowPlayingPanel({
+    required this.showLyrics,
     required this.onClose,
     required this.onMore,
   });
 
+  final bool showLyrics;
   final VoidCallback onClose;
   final ValueChanged<Video> onMore;
 
@@ -904,6 +922,51 @@ class _DesktopNowPlayingPanel extends StatelessWidget {
               ? player.queue[nextIndex]
               : null;
           final room = RoomService.instance.room;
+
+          if (showLyrics) {
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Lyrics',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: onClose,
+                        tooltip: 'Hide Lyrics',
+                        icon: const Icon(
+                          Icons.close,
+                          size: 18,
+                          color: spotifyMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: SyncedLyricsList(
+                    video: video,
+                    position: player.position,
+                    canSeek:
+                        !(RoomService.instance.inRoom &&
+                            !RoomService.instance.isOwner),
+                    onSeek: player.seekTo,
+                    compact: true,
+                    fontSize: 17,
+                  ),
+                ),
+              ],
+            );
+          }
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -1162,11 +1225,15 @@ class _DesktopNowPlayingPanel extends StatelessWidget {
 class _DesktopPlayerBar extends StatefulWidget {
   const _DesktopPlayerBar({
     required this.showNowPlaying,
+    required this.showLyrics,
     required this.onToggleNowPlaying,
+    required this.onToggleLyrics,
   });
 
   final bool showNowPlaying;
+  final bool showLyrics;
   final VoidCallback onToggleNowPlaying;
+  final VoidCallback onToggleLyrics;
 
   @override
   State<_DesktopPlayerBar> createState() => _DesktopPlayerBarState();
@@ -1487,6 +1554,19 @@ class _DesktopPlayerBarState extends State<_DesktopPlayerBar> {
                           size: 20,
                         ),
                       ),
+                    IconButton(
+                      onPressed: video == null
+                          ? null
+                          : widget.onToggleLyrics,
+                      tooltip: 'Lyrics',
+                      icon: Icon(
+                        Icons.lyrics_outlined,
+                        size: 19,
+                        color: (video != null && widget.showLyrics)
+                            ? spotifyGreen
+                            : Colors.white70,
+                      ),
+                    ),
                     IconButton(
                       onPressed: video == null
                           ? null

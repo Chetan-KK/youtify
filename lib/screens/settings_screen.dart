@@ -32,6 +32,10 @@ class SettingsScreen extends StatelessWidget {
       builder: (context, _) {
         final update = UpdateService.instance.availableUpdate;
         final swipeDir = AppSettingsService.instance.swipeDirection;
+        final crossfadeEnabled = AppSettingsService.instance.crossfadeEnabled;
+        final crossfadeSeconds = AppSettingsService.instance.crossfadeSeconds;
+        final showLyricsBelowPoster =
+            AppSettingsService.instance.showLyricsBelowPoster;
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
           children: [
@@ -160,6 +164,97 @@ class SettingsScreen extends StatelessWidget {
                 context,
                 MaterialPageRoute<void>(builder: (_) => const FeedbackScreen()),
               ),
+            ),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 4,
+                vertical: 4,
+              ),
+              secondary: const Icon(
+                Icons.blur_linear_rounded,
+                color: Colors.white,
+                size: 26,
+              ),
+              activeThumbColor: spotifyGreen,
+              title: const Text(
+                'Crossfade',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                crossfadeEnabled
+                    ? 'Start next song ${crossfadeSeconds}s before the current song ends'
+                    : 'Off',
+                style: const TextStyle(color: spotifyMuted, fontSize: 12.5),
+              ),
+              value: crossfadeEnabled,
+              onChanged: (val) =>
+                  AppSettingsService.instance.setCrossfadeEnabled(val),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(44, 0, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        activeTrackColor: crossfadeEnabled
+                            ? spotifyGreen
+                            : Colors.white24,
+                        inactiveTrackColor: Colors.white12,
+                        thumbColor: crossfadeEnabled
+                            ? spotifyGreen
+                            : spotifyMuted,
+                      ),
+                      child: Slider(
+                        min: 1,
+                        max: 12,
+                        divisions: 11,
+                        value: crossfadeSeconds.toDouble(),
+                        label: '${crossfadeSeconds}s',
+                        onChanged: crossfadeEnabled
+                            ? (v) => AppSettingsService.instance
+                                  .setCrossfadeSeconds(v.round())
+                            : null,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 36,
+                    child: Text(
+                      '${crossfadeSeconds}s',
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        color: crossfadeEnabled ? Colors.white : spotifyMuted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 4,
+                vertical: 4,
+              ),
+              secondary: const Icon(
+                Icons.subtitles_outlined,
+                color: Colors.white,
+                size: 26,
+              ),
+              activeThumbColor: spotifyGreen,
+              title: const Text(
+                'Show subtitle below poster',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'Display current lyric line above the song title in player',
+                style: TextStyle(color: spotifyMuted, fontSize: 12.5),
+              ),
+              value: showLyricsBelowPoster,
+              onChanged: (val) =>
+                  AppSettingsService.instance.setShowLyricsBelowPoster(val),
             ),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(
