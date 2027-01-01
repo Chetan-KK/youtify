@@ -45,10 +45,17 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
+  final _scrollController = ScrollController();
   double? _dragMs;
   double _dragOffsetY = 0;
   Color _bgColor = const Color(0xff2d4046);
   String? _lastColorUrl;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   void _ensureBgColor(String artworkUrl) {
     if (_lastColorUrl == artworkUrl) return;
@@ -144,8 +151,41 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
               child: SafeArea(
                 child: LayoutBuilder(
-                  builder: (context, constraints) => SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(22, 6, 22, 18),
+                  builder: (context, constraints) => NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification is OverscrollNotification &&
+                          notification.overscroll < 0 &&
+                          _scrollController.hasClients &&
+                          _scrollController.offset <= 0) {
+                        setState(() {
+                          _dragOffsetY = (_dragOffsetY - notification.overscroll)
+                              .clamp(0.0, double.infinity);
+                        });
+                      } else if (notification is ScrollUpdateNotification &&
+                          _dragOffsetY > 0 &&
+                          notification.dragDetails != null) {
+                        setState(() {
+                          _dragOffsetY =
+                              (_dragOffsetY + notification.dragDetails!.delta.dy)
+                                  .clamp(0.0, double.infinity);
+                        });
+                      } else if (notification is ScrollEndNotification &&
+                          _dragOffsetY > 0) {
+                        final vy =
+                            notification.dragDetails?.velocity.pixelsPerSecond.dy ??
+                            0;
+                        if (_dragOffsetY > 120 || vy > 500) {
+                          Navigator.of(context).pop();
+                        } else {
+                          setState(() => _dragOffsetY = 0);
+                        }
+                      }
+                      return false;
+                    },
+                    child: SingleChildScrollView(
+                      controller: _scrollController,
+                      physics: const ClampingScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(22, 6, 22, 18),
                     child: Column(
                       children: [
                         SizedBox(
@@ -689,6 +729,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         const SizedBox(height: 14),
                       ],
                     ),
+                  ),
                   ),
                 ),
               ),

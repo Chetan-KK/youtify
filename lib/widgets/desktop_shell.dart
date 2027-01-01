@@ -4,6 +4,7 @@ import '../models/media_models.dart';
 import '../screens/auth_screens.dart';
 import '../screens/player_screen.dart';
 import '../screens/room_screen.dart';
+import '../services/artwork_color_service.dart';
 import '../services/auth_service.dart';
 import '../services/desktop_browser_player.dart';
 import '../services/favorites_service.dart';
@@ -268,14 +269,35 @@ class _DesktopShellState extends State<DesktopShell> {
         children: [
           _DesktopTopBar(
             selectedTab: widget.selectedTab,
-            canPopActiveNav: widget.canPopActiveNav,
-            onBack: widget.onBack,
-            onSelectTab: widget.onSelectTab,
+            canPopActiveNav: widget.canPopActiveNav || _showLyrics,
+            onBack: () {
+              if (_showLyrics) {
+                setState(() => _showLyrics = false);
+                return;
+              }
+              widget.onBack();
+            },
+            onSelectTab: (t) {
+              if (_showLyrics) setState(() => _showLyrics = false);
+              widget.onSelectTab(t);
+            },
             searchController: widget.searchController,
-            onSearch: widget.onSearch,
-            onProfile: widget.onProfile,
-            onSettings: widget.onSettings,
-            onFriends: widget.onFriends,
+            onSearch: (q) {
+              if (_showLyrics) setState(() => _showLyrics = false);
+              widget.onSearch(q);
+            },
+            onProfile: () {
+              if (_showLyrics) setState(() => _showLyrics = false);
+              widget.onProfile();
+            },
+            onSettings: () {
+              if (_showLyrics) setState(() => _showLyrics = false);
+              widget.onSettings();
+            },
+            onFriends: () {
+              if (_showLyrics) setState(() => _showLyrics = false);
+              widget.onFriends();
+            },
           ),
           Expanded(
             child: Padding(
@@ -286,8 +308,19 @@ class _DesktopShellState extends State<DesktopShell> {
                     liked: widget.liked,
                     albums: widget.albums,
                     recent: widget.recent,
-                    onCollection: widget.onCollection,
-                    onAlbum: widget.onAlbum,
+                    onCollection: (title, {items, userPlaylist, subtitle}) {
+                      if (_showLyrics) setState(() => _showLyrics = false);
+                      widget.onCollection(
+                        title,
+                        items: items,
+                        userPlaylist: userPlaylist,
+                        subtitle: subtitle,
+                      );
+                    },
+                    onAlbum: (album) {
+                      if (_showLyrics) setState(() => _showLyrics = false);
+                      widget.onAlbum(album);
+                    },
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -295,7 +328,20 @@ class _DesktopShellState extends State<DesktopShell> {
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
                         color: spotifyBlack,
-                        child: widget.centerChild,
+                        child: AnimatedBuilder(
+                          animation: PlayerService.instance,
+                          builder: (context, _) {
+                            final current = PlayerService.instance.currentVideo;
+                            return Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                widget.centerChild,
+                                if (_showLyrics && current != null)
+                                  _DesktopCenterLyricsView(video: current),
+                              ],
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
@@ -304,18 +350,15 @@ class _DesktopShellState extends State<DesktopShell> {
                     builder: (context, _) {
                       final hasVideo =
                           PlayerService.instance.currentVideo != null;
-                      if (!hasVideo || (!_showNowPlaying && !_showLyrics)) {
+                      if (!hasVideo || !_showNowPlaying) {
                         return const SizedBox.shrink();
                       }
                       return Row(
                         children: [
                           const SizedBox(width: 8),
                           _DesktopNowPlayingPanel(
-                            showLyrics: _showLyrics,
-                            onClose: () => setState(() {
-                              _showNowPlaying = false;
-                              _showLyrics = false;
-                            }),
+                            onClose: () =>
+                                setState(() => _showNowPlaying = false),
                             onMore: widget.onMore,
                           ),
                         ],
@@ -327,20 +370,11 @@ class _DesktopShellState extends State<DesktopShell> {
             ),
           ),
           _DesktopPlayerBar(
-            showNowPlaying: _showNowPlaying && !_showLyrics,
+            showNowPlaying: _showNowPlaying,
             showLyrics: _showLyrics,
-            onToggleNowPlaying: () => setState(() {
-              if (_showLyrics) {
-                _showLyrics = false;
-                _showNowPlaying = true;
-              } else {
-                _showNowPlaying = !_showNowPlaying;
-              }
-            }),
-            onToggleLyrics: () => setState(() {
-              _showLyrics = !_showLyrics;
-              if (_showLyrics) _showNowPlaying = true;
-            }),
+            onToggleNowPlaying: () =>
+                setState(() => _showNowPlaying = !_showNowPlaying),
+            onToggleLyrics: () => setState(() => _showLyrics = !_showLyrics),
           ),
         ],
       ),
@@ -885,14 +919,61 @@ class _SidebarItem extends StatelessWidget {
   }
 }
 
+class _DesktopCenterLyricsView extends StatelessWidget {
+  const _DesktopCenterLyricsView({required this.video});
+
+  final Video video;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback =
+        ArtworkColorService.instance.cached(video.resolvedArtworkUrl) ??
+        const Color(0xff4a1c1c);
+    return FutureBuilder<Color>(
+      key: ValueKey('desktop_lyrics_bg_${video.resolvedArtworkUrl}'),
+      future: ArtworkColorService.instance.getDominantColor(
+        video.resolvedArtworkUrl,
+        fallback: fallback,
+      ),
+      initialData: fallback,
+      builder: (context, snapshot) {
+        final baseColor = snapshot.data ?? fallback;
+        final bg = Color.lerp(baseColor, Colors.black, 0.35)!;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 400),
+          color: bg,
+          padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 20),
+          child: AnimatedBuilder(
+            animation: Listenable.merge([
+              PlayerService.instance,
+              RoomService.instance,
+            ]),
+            builder: (context, _) {
+              final player = PlayerService.instance;
+              final isRoomListener =
+                  RoomService.instance.inRoom && !RoomService.instance.isOwner;
+              return SyncedLyricsList(
+                video: video,
+                position: player.position,
+                canSeek: !isRoomListener,
+                onSeek: player.seekTo,
+                autoScroll: true,
+                fontSize: 28,
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _DesktopNowPlayingPanel extends StatelessWidget {
   const _DesktopNowPlayingPanel({
-    required this.showLyrics,
     required this.onClose,
     required this.onMore,
   });
 
-  final bool showLyrics;
   final VoidCallback onClose;
   final ValueChanged<Video> onMore;
 
@@ -922,51 +1003,6 @@ class _DesktopNowPlayingPanel extends StatelessWidget {
               ? player.queue[nextIndex]
               : null;
           final room = RoomService.instance.room;
-
-          if (showLyrics) {
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-                  child: Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Lyrics',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: onClose,
-                        tooltip: 'Hide Lyrics',
-                        icon: const Icon(
-                          Icons.close,
-                          size: 18,
-                          color: spotifyMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: SyncedLyricsList(
-                    video: video,
-                    position: player.position,
-                    canSeek:
-                        !(RoomService.instance.inRoom &&
-                            !RoomService.instance.isOwner),
-                    onSeek: player.seekTo,
-                    compact: true,
-                    fontSize: 17,
-                  ),
-                ),
-              ],
-            );
-          }
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -1560,8 +1596,10 @@ class _DesktopPlayerBarState extends State<_DesktopPlayerBar> {
                           : widget.onToggleLyrics,
                       tooltip: 'Lyrics',
                       icon: Icon(
-                        Icons.lyrics_outlined,
-                        size: 19,
+                        (video != null && widget.showLyrics)
+                            ? Icons.mic_rounded
+                            : Icons.mic_none_rounded,
+                        size: 20,
                         color: (video != null && widget.showLyrics)
                             ? spotifyGreen
                             : Colors.white70,

@@ -68,6 +68,7 @@ class _SyncedLyricsListState extends State<SyncedLyricsList> {
           _data = cached;
           _loading = false;
         });
+        _scrollInitialIfNeeded();
       }
       return;
     }
@@ -84,20 +85,48 @@ class _SyncedLyricsListState extends State<SyncedLyricsList> {
       _data = fetched;
       _loading = false;
     });
+    _scrollInitialIfNeeded();
   }
 
-  void _scrollToActive(int idx) {
-    if (_userScrolling) return;
+  void _scrollInitialIfNeeded() {
+    if (!widget.autoScroll || _data == null || !_data!.isSynced) return;
+    final idx = LyricsService.activeIndex(_data!.lines, widget.position);
+    if (idx >= 0) {
+      _lastActiveIndex = idx;
+      _scrollToActive(idx, instant: true);
+    }
+  }
+
+  void _scrollToActive(int idx, {bool instant = false}) {
+    if (_userScrolling && !instant) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final ctx = _lineKeys[idx]?.currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(
           ctx,
-          duration: const Duration(milliseconds: 380),
+          duration: Duration(milliseconds: instant ? 220 : 380),
           curve: Curves.easeOutCubic,
           alignment: widget.compact ? 0.25 : 0.35,
         );
+      } else if (_scrollController.hasClients) {
+        final est = (idx * 52.0 - 160).clamp(
+          0.0,
+          _scrollController.position.maxScrollExtent,
+        );
+        _scrollController.jumpTo(est);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final nextCtx = _lineKeys[idx]?.currentContext;
+          if (nextCtx != null) {
+            Scrollable.ensureVisible(
+              nextCtx,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: widget.compact ? 0.25 : 0.35,
+            );
+          }
+        });
       }
     });
   }
