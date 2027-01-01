@@ -10,7 +10,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Android%20%E2%80%A2%20Linux%20%E2%80%A2%20Windows-1ED760?style=for-the-badge&labelColor=121212)](https://github.com/Chetan-KK/youtify/releases/latest)
 [![Built With Flutter](https://img.shields.io/badge/Flutter-Dart-02569B?style=for-the-badge&logo=flutter&logoColor=white&labelColor=121212)](https://flutter.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-1ED760?style=for-the-badge&labelColor=121212)](LICENSE)
-[![Zero Ads](https://img.shields.io/badge/Ads-0%25%20Ad--Free-1ED760?style=for-the-badge&labelColor=121212)](#-why-youtify)
+[![Zero Ads](https://img.shields.io/badge/Ads-0%25%20Ad--Free-1ED760?style=for-the-badge&labelColor=121212)](#why-youtify)
 
 <br />
 
